@@ -4,7 +4,7 @@ import net from 'node:net';
 import { Em9046Unit, parseLevels, batteryPercent } from '../driver/em9046/unit.js';
 import { connect, parseMethodTypes, FrameReader } from '../driver/em9046/gsdo.js';
 import { buildSettings } from '../driver/em9046/settings.js';
-import { FakeEm9046, levelBlock } from '../driver/fake/fake-em9046.js';
+import { FakeEm9046, encodeLevels, levelsAt } from '../driver/fake/fake-em9046.js';
 
 async function rig(opts = {}) {
   const fake = await new FakeEm9046(opts).start();
@@ -14,7 +14,8 @@ async function rig(opts = {}) {
 }
 
 test('meter records decode to dBm, dB and flags', () => {
-  const l = parseLevels(levelBlock(0));
+  const record = { rf: [-60, -65], af: -40, quality: [6, 5] };
+  const l = parseLevels(encodeLevels([...Array(7).fill(record), null]));
   assert.equal(l.length, 8);
   assert.deepEqual(l[0].rf, [-60.5, -65.5]); // whole-dB steps: the low bit is not part of the level
   assert.equal(l[0].af, -40.5);
@@ -22,6 +23,16 @@ test('meter records decode to dBm, dB and flags', () => {
   assert.equal(l[7].mute, true);
   assert.equal(parseLevels(Buffer.alloc(20)), null);
   assert.equal(batteryPercent(5), 100);
+  // the simulator's meters stay in range and move smoothly from one reading to the next
+  let last = levelsAt(0);
+  for (let t = 1; t < 15 * 60 * 5; t++) {
+    const now = levelsAt(t);
+    for (let i = 0; i < 6; i++) {
+      for (const v of now[i].rf) assert.ok(v > -110 && v < -30, `rf ${v}`);
+      assert.ok(Math.abs(now[i].rf[0] - last[i].rf[0]) < 4 || now[i].rf[0] < -70 || last[i].rf[0] < -70, 'rf jumps only on a dropout');
+    }
+    last = now;
+  }
   assert.equal(batteryPercent(2), 25);
   assert.equal(batteryPercent(0), null);
 });
@@ -41,7 +52,7 @@ test('a session reads channels, lists and meters', async () => {
     assert.equal(s.channels[7].fitted, false);
     assert.equal(s.channels[7].alerts, 'No Receiver');
     assert.equal(s.channels[0].txOn, true);
-    assert.ok(s.channels[0].rf[0] <= -60);
+    assert.ok(s.channels[0].rf[0] < -30 && s.channels[0].rf[0] > -110);
     assert.equal(s.channels[0].indexed['handheld.rfMode'], 'HD');
   } finally {
     await done();

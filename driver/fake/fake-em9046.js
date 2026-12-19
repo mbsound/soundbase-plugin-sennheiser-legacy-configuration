@@ -69,26 +69,59 @@ export function defaultTable() {
   return t;
 }
 
-/** The meter block: a 4-byte header and eight 8-byte records. */
-export function levelBlock(t, fitted = 6) {
+/**
+ * The meter block: a 4-byte header and eight 8-byte records, from one
+ * { rf: [a, b] dBm, af dB, quality: [a, b] 0–7 } per channel (null = no module).
+ */
+export function encodeLevels(records) {
   const b = Buffer.alloc(68);
-  for (let i = 0; i < 8; i++) {
+  const byte = (v) => Math.max(0, Math.min(255, Math.round((v + 127.5) * 2)));
+  records.slice(0, 8).forEach((r, i) => {
     const o = 4 + 8 * i;
-    if (i >= fitted) {
-      b[o] = 0x02;
-      continue;
+    if (!r) {
+      b[o] = 0x02; // muted: no receiver module
+      return;
     }
-    const rfA = -60 - ((i * 7 + t) % 25);
-    const rfB = -65 - ((i * 5 + t * 2) % 25);
-    const af = -40 + ((i * 13 + t * 3) % 38);
-    b[o] = af > -3 ? 0x01 : 0;
-    b[o + 1] = Math.round((af + 127.5) * 2);
-    b[o + 2] = Math.round((rfA + 127.5) * 2);
-    b[o + 3] = Math.round((rfB + 127.5) * 2);
-    b[o + 4] = (6 << 5) | (5 << 1);
-  }
+    b[o] = r.af > -3 ? 0x01 : 0;
+    b[o + 1] = byte(r.af);
+    b[o + 2] = byte(r.rf[0]);
+    b[o + 3] = byte(r.rf[1]);
+    b[o + 4] = (r.quality[0] << 5) | (r.quality[1] << 1);
+  });
   return b;
 }
+
+// Smooth, repeatable noise: a few slow sines with unrelated periods, plus a
+// small per-tick jitter from a hash, so a long timeline looks like a real one.
+const wave = (t, i, k) => Math.sin(t * k + i * 1.618 + k * 7);
+const jitter = (t, i, salt) => {
+  let h = (t * 374761393 + i * 668265263 + salt * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 0xffffffff - 0.5;
+};
+const qualityOf = (dbm) => Math.max(0, Math.min(7, Math.round(((dbm + 95) / 35) * 7)));
+
+/**
+ * What six fitted channels show at tick `t` (one tick = 200 ms): each RF level
+ * wanders slowly around its own distance from the antenna, the two antennas
+ * fade apart now and then, and once in a while one drops out for a few
+ * seconds. AF moves like speech: bursts, pauses, a rare peak.
+ */
+export function levelsAt(t, fitted = 6) {
+  return Array.from({ length: 8 }, (_, i) => {
+    if (i >= fitted) return null;
+    const base = -55 - i * 3 + 5 * wave(t, i, 0.0021) + 2.5 * wave(t, i, 0.013);
+    const fade = 3.5 * wave(t, i, 0.11);
+    // a short dropout on one antenna every few minutes
+    const dip = (k) => (wave(t, i + k * 3, 0.0043) > 0.985 ? -22 : 0);
+    const rf = [base + fade + dip(0) + 1.2 * jitter(t, i, 1), base - fade + dip(1) + 1.2 * jitter(t, i, 2)];
+    const talking = wave(t, i, 0.035) + 0.6 * wave(t, i, 0.09) > -0.2;
+    const af = talking ? -18 + 9 * wave(t, i, 0.7) + 6 * jitter(t, i, 3) + (wave(t, i, 0.0011) > 0.997 ? 16 : 0) : -52 + 4 * jitter(t, i, 4);
+    return { rf, af: Math.min(0, af), quality: rf.map(qualityOf) };
+  });
+}
+
+export const levelBlock = (t, fitted = 6) => encodeLevels(levelsAt(t, fitted));
 
 export class FakeEm9046 {
   constructor({ table = defaultTable(), pushLevelsOnly = false } = {}) {
