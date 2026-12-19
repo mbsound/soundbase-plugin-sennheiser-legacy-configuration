@@ -1,3 +1,4 @@
+import * as P from './packets.js';
 // NET 1 networks as the adapter sees them: the NET 1 is the device, its ports the channels.
 
 import { Net1Unit, MODELS } from './unit.js';
@@ -12,19 +13,22 @@ export const family = {
   models: [{ id: 'net1', name: 'NET 1', channels: MODELS.net1.ports }],
 
   /** NET 1 units announce themselves by multicasting their image. */
-  async discover() {
+  async discover(report = {}) {
     const bus = sharedBus();
     const seen = new Map();
     const on = ({ from }) => seen.set(from, true);
     try {
       await bus.acquire();
-    } catch {
+    } catch (err) {
+      report.problems = [`NET 1 port ${P.PORT}: ${err.code ?? err.message}`];
       return [];
     }
+    report.problems = [...(bus.warnings ?? [])];
     bus.on('image', on);
     await new Promise((r) => setTimeout(r, DISCOVER_MS).unref?.());
     bus.off('image', on);
     bus.release();
+    report.found = [...seen.keys()];
     return [...seen.keys()].map((host) => ({ host, modelId: 'net1' }));
   },
 

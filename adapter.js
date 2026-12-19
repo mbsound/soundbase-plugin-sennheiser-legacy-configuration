@@ -90,13 +90,42 @@ export const getSimulator = (modelId) => simulators.get(modelId) ?? null;
 // ---------------------------------------------------------------------------
 
 let lastFind = { at: 0, units: [], pending: null };
+let lastSummary = '';
+
+/** A line in the plugin's log (the host keeps everything written after the handshake). */
+export function log(level, message) {
+  process.stdout.write(`[${new Date().toISOString()}] [${level}] ${message}\n`);
+}
+
+/** What one round of finding receivers saw, in a few lines; logged only when it changes. */
+function summarize(reports) {
+  const lines = [];
+  const ifaces = [...new Set(reports.flatMap((r) => r.interfaces ?? []))];
+  lines.push(`network interfaces: ${ifaces.length ? ifaces.join(', ') : 'none with an IPv4 address'}`);
+  for (const r of reports) {
+    const found = r.found?.length ? r.found.join('; ') : 'nothing';
+    const heard = r.heard?.length ? ` (Bonjour answers from ${r.heard.map((h) => `${h.from}: ${h.names.join(', ')}`).join('; ')})` : '';
+    lines.push(`${r.family}: ${found}${heard}`);
+    for (const p of r.problems ?? []) lines.push(`${r.family}: ${p}`);
+  }
+  return lines.join(' | ');
+}
 
 function findCached() {
   const now = Date.now();
   if (!lastFind.pending && now - lastFind.at > FIND_TTL_MS) {
-    lastFind.pending = Promise.all(FAMILIES.map((f) => f.discover?.().catch(() => []) ?? []))
+    const reports = FAMILIES.map((f) => ({ family: f.id }));
+    lastFind.pending = Promise.all(FAMILIES.map((f, i) => f.discover?.(reports[i]).catch((err) => {
+      reports[i].problems = [...(reports[i].problems ?? []), `discovery failed: ${err.message}`];
+      return [];
+    }) ?? []))
       .then((lists) => {
         lastFind = { at: Date.now(), units: lists.flat(), pending: null };
+        const summary = summarize(reports);
+        if (summary !== lastSummary) {
+          lastSummary = summary;
+          log('info', `finding receivers: ${summary}`);
+        }
       })
       .catch(() => {
         lastFind = { at: Date.now(), units: [], pending: null };
@@ -107,6 +136,7 @@ function findCached() {
 
 export function resetDiscovery() {
   lastFind = { at: 0, units: [], pending: null };
+  lastSummary = '';
 }
 
 export async function discoverDevices(pluginConfig = {}) {

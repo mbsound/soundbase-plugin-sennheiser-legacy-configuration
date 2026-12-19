@@ -12,9 +12,10 @@ export const family = {
   id: 'em373x',
   models: Object.values(MODELS).map((m) => ({ id: m.id, name: m.name, channels: m.receivers })),
 
-  async discover() {
-    // units that answer only for the parent service are kept when their TXT Model names one
-    const found = await browse(SERVICE, { parentFallback: true });
+  async discover(report = {}) {
+    // units that answer only for the parent service are kept when their TXT Model or name says which model
+    const found = await browse(SERVICE, { parentFallback: true, report });
+    report.found = found.map((f) => `${f.instance} @ ${f.address} (${f.txt.Model ?? 'no Model'})`);
     const byHost = new Map();
     for (const f of found) {
       const model = modelFromAdvert(f.txt.Model ?? f.instance);

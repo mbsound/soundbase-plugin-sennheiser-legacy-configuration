@@ -26,7 +26,7 @@ const answer = message([record(SERVICE, 12, name(INSTANCE)), record(INSTANCE, 33
 
 test('a service answer resolves to an instance with its address, port and TXT', () => {
   const found = collect(SERVICE, [{ records: parseMessage(answer), from: '192.0.2.99' }]);
-  assert.deepEqual(found, [{ instance: INSTANCE, host: 'em3732.local', port: 8137, address: '192.0.2.7', txt: { Model: 'EM3732', ID: '42' } }]);
+  assert.deepEqual(found, [{ instance: INSTANCE, host: 'em3732.local', port: 8137, address: '192.0.2.7', from: '192.0.2.99', txt: { Model: 'EM3732', ID: '42' } }]);
 });
 
 test('a query is one question for the service', () => {

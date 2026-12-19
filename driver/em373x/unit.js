@@ -17,10 +17,10 @@ export const MODELS = Object.freeze({
 
 /** The product for a model name as the receiver advertises it ("EM3732", "EM3732Cmd", "EM3731-II"…). */
 export function modelFromAdvert(text) {
-  const t = String(text ?? '').toLowerCase().replace(/[\s-]/g, '');
-  if (t.startsWith('em3731')) return MODELS.em3731;
-  if (t.startsWith('em3732cmd') || t.startsWith('em3732com')) return MODELS.em3732com;
-  if (t.startsWith('em3732')) return MODELS.em3732;
+  const t = String(text ?? '').toLowerCase().replace(/[\s_-]/g, '');
+  if (/em3731/.test(t)) return MODELS.em3731;
+  if (/em3732(cmd|com)/.test(t)) return MODELS.em3732com;
+  if (/em3732/.test(t)) return MODELS.em3732;
   return null;
 }
 

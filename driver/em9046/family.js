@@ -11,9 +11,12 @@ export const family = {
   id: 'em9046',
   models: [{ id: 'em9046', name: 'EM 9046', channels: CHANNELS }],
 
-  async discover() {
-    const found = await browse(SERVICE);
-    return found.filter((f) => f.address && (f.instance ?? '').length).map((f) => ({ host: f.address, modelId: 'em9046', transport: { kind: 'tcp', host: f.address, port: PORT } }));
+  async discover(report = {}) {
+    const found = await browse(SERVICE, { parentFallback: true, report });
+    report.found = found.map((f) => `${f.instance} @ ${f.address}`);
+    // through the parent service, only what names itself a Digital 9000 receiver
+    const is9046 = (f) => f.instance.includes('_digital9000') || /9046|9000/.test(`${f.instance} ${f.txt.Model ?? ''}`);
+    return found.filter((f) => f.address && (f.instance ?? '').length && (found.direct || is9046(f))).map((f) => ({ host: f.address, modelId: 'em9046', transport: { kind: 'tcp', host: f.address, port: PORT } }));
   },
 
   createUnit({ host, sim }) {
