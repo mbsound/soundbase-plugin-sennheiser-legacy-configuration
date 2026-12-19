@@ -26,6 +26,7 @@ export class Net1Unit extends EventEmitter {
     this.lastAt = 0;
     this.closed = false;
     this.haveRemote = false;
+    this.hasPendingTransmitterSettings = false;
     this.store = store; // EM 3532 names: the receiver accepts a name but never reports it
     this.txSent = new Map(); // port -> { setting: label } last written to the transmitter record
     this.tx = new Map(); // port -> transmitter facts a G2 receiver reports
@@ -39,6 +40,12 @@ export class Net1Unit extends EventEmitter {
     this.onImage = ({ net1 }) => {
       this.net1 = net1;
       this.lastAt = Date.now();
+      if ((this.haveRemote || this.hasPendingTransmitterSettings) && (!net1.remote || !net1.holder || !this.isUs(net1.holder))) {
+        this.haveRemote = false;
+        this.hasPendingTransmitterSettings = false;
+        this.bus.clearRecords(this.host);
+        this.txSent.clear();
+      }
       for (const p of net1.ports) {
         const d = this.decoded(p);
         if (d?.stream) readTxStream(this.txOf(p.port), d.stream);
@@ -57,7 +64,11 @@ export class Net1Unit extends EventEmitter {
 
   async open() {
     await this.bus.acquire();
-    if (this.closed) throw new Net1Error('the session was closed'); // close() has already let the bus go
+    if (this.closed) {
+      this.bus.release();
+      throw new Net1Error('the session was closed');
+    }
+    this.acquired = true;
     this.bus.watch(this.host);
     this.watching = true;
     this.bus.on(`from:${this.host}`, this.onImage);
@@ -156,6 +167,9 @@ export class Net1Unit extends EventEmitter {
     }
     if (holder) return;
     await this.bus.run(this.host, 0, P.CMD.enableRemote, P.ipParam(this.myIp));
+    if (!this.net1?.remote || !this.net1.holder || !this.isUs(this.net1.holder)) {
+      throw new Net1Error('the NET 1 did not confirm remote access for this computer');
+    }
     this.haveRemote = true;
   }
 
@@ -277,19 +291,21 @@ export class Net1Unit extends EventEmitter {
    * is the one last set here.
    */
   async setTransmitter(n, field, byte, shift, width, value, label) {
+    await this.ensureRemote();
     const record = this.bus.record(this.host, n);
     if (!record) throw new Net1Error(`the receiver on port ${n} takes no transmitter settings`);
-    await this.ensureRemote();
     setBits(record, byte, shift, width, value);
+    this.hasPendingTransmitterSettings = true;
     this.txSent.set(n, { ...(this.txSent.get(n) ?? {}), [field]: label });
     return this.status;
   }
 
   async setTransmitterByte(n, field, byte, value, label) {
+    await this.ensureRemote();
     const record = this.bus.record(this.host, n);
     if (!record) throw new Net1Error(`the receiver on port ${n} takes no transmitter settings`);
-    await this.ensureRemote();
     record[byte] = value & 0xff;
+    this.hasPendingTransmitterSettings = true;
     this.txSent.set(n, { ...(this.txSent.get(n) ?? {}), [field]: label });
     return this.status;
   }
@@ -320,7 +336,8 @@ export class Net1Unit extends EventEmitter {
     if (ours && !lost) await this.bus.run(this.host, 0, P.CMD.disableRemote, Buffer.alloc(0), { timeoutMs: 1000 }).catch(() => {});
     if (this.watching) this.bus.unwatch(this.host);
     this.watching = false;
-    this.bus.release();
+    if (this.acquired) this.bus.release();
+    this.acquired = false;
   }
 
   lose(err) {

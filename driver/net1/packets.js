@@ -228,13 +228,14 @@ export function parseNet1Image(image) {
   const types = Array.from({ length: PORTS + 1 }, (_, i) => ({ type: image.readUInt16BE(NET1.ports + 4 * i), extra: image.readUInt16BE(NET1.ports + 4 * i + 2) }));
   const ports = [];
   let off = lenA + lenB + lenC;
-  types.forEach((t, i) => {
-    if (!t.type || off + 2 > image.length) return;
+  for (const [i, t] of types.entries()) {
+    if (!t.type) continue;
+    if (off + 2 > image.length) return null;
     const len = image.readUInt16BE(off);
-    if (len < 2 || off + len > image.length) return;
+    if (len < 3 || off + len > image.length) return null;
     ports.push({ port: i + 1, type: t.type, extra: t.extra, block: image.subarray(off, off + len) });
     off += len;
-  });
+  }
   return {
     answer: { device: image[NET1.answerDevice], error: image.readUInt16BE(NET1.answerError), cmd: image.readUInt16BE(NET1.answerCmd) },
     remote: image[NET1.remote],

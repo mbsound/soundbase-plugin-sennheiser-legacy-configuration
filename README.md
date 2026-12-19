@@ -13,7 +13,7 @@ receivers that SoundBase does not drive natively:
 | EM 9046 (Digital 9000) | 8 | TCP 9046, found by Bonjour |
 | NET 1 with EM 3532, EM 300/500/550 G2 and SR 300 IEM G2 on its ports | 10 ports | UDP 8101 multicast; NET 1 units announce themselves |
 
-> **Status: 0.1.0, untested on hardware.** Every family works against its
+> **Status: untested on hardware.** Every family works against its
 > simulator; none has yet been tried on a real unit. Reports from anyone with
 > one of these receivers are very welcome (see *Reporting a problem*).
 
@@ -37,8 +37,8 @@ Channels without a receiver module show "No Receiver".
 
 **NET 1** — one device with a channel per port, each showing what is plugged
 in. EM 3532: RF A/B, AF, squelch (µV), battery, mute; changes name, channel,
-frequency, squelch, standby, booster feed and remote. EM 300/500/550 G2: RF
-A/B, AF, battery, name, bank/channel, squelch, display, AF out, pilot, lock,
+frequency, squelch, standby, booster feed and remote. EM 300/500/550 G2: RF A/B as relative percentages, AF, battery, name,
+bank/channel, squelch, display, AF out, pilot, lock,
 and the 500/550's equalizer; the transmitter's type, name and settings they
 report. SR 300 IEM G2: AF I/II, name, bank/channel, sensitivity, mono/stereo,
 display, lock. Transmitter settings (and the EK bodypack's, for the SR 300 IEM

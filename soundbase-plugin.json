@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "sennheiser-legacy",
   "name": "Sennheiser Legacy Configuration",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "platforms": [
     "darwin-arm64",
@@ -798,6 +798,20 @@
             "label": "Transmitter Name",
             "format": "text",
             "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.g2RfA",
+            "label": "G2 RF A",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.g2RfB",
+            "label": "G2 RF B",
+            "format": "text",
+            "region": "detail"
           }
         ],
         "device": [
@@ -1041,6 +1055,16 @@
     },
     {
       "key": "x.sennheiser-legacy.g2Equalizer",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.g2RfA",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.g2RfB",
       "scope": "channel",
       "op": "merge"
     },

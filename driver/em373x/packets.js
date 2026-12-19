@@ -220,7 +220,7 @@ function header(buf, kind) {
   return {
     mac: buf.length >= 0x1a ? buf.subarray(H.mac, H.mac + 6).toString('hex') : null,
     remote: on(HE.remote) ? buf[H.remote] !== 0 : null,
-    remoteIp: on(HE.remoteIp) && buf.readUInt32LE(H.remoteIp) ? readIp(buf, H.remoteIp) : null,
+    remoteIp: on(HE.remoteIp) ? (buf.readUInt32LE(H.remoteIp) ? readIp(buf, H.remoteIp) : null) : undefined,
   };
 }
 

@@ -144,6 +144,43 @@ test('remote access held by another computer refuses the change and is left alon
   assert.equal(fake.remote, 1); // closing does not release someone else's access
 });
 
+test('a competing controller that acquires remote access during our request is not mistaken for us', async () => {
+  const { unit, fake, done } = await rig();
+  try {
+    await unit.open();
+    const original = fake.applyAttrib1.bind(fake);
+    fake.applyAttrib1 = (rx, msg, rinfo) => {
+      if (msg[P.LAYOUT.HDR_ENABLE.attrib1 + P.LAYOUT.HE.remote] && msg[P.LAYOUT.H.remote]) {
+        fake.remote = 1;
+        fake.remoteIp = P.ipToU32('192.0.2.9');
+      }
+      return original(rx, msg, rinfo);
+    };
+    await assert.rejects(unit.write(0, { squelch: 12 }), /another computer/);
+    assert.equal(fake.rx[0].squelch, 5);
+    assert.equal(unit.haveRemote, false);
+  } finally {
+    await done();
+  }
+  assert.equal(fake.remote, 1);
+});
+
+test('a cleared holder address is not confused with an unchanged holder', async () => {
+  const { unit, fake, done } = await rig();
+  try {
+    await unit.open();
+    await unit.write(0, { squelch: 3 });
+    assert.equal(unit.haveRemote, true);
+    fake.remoteIp = 0;
+    await unit.requestAll();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(unit.header.remoteIp, null);
+    assert.equal(unit.haveRemote, false);
+  } finally {
+    await done();
+  }
+});
+
 test('a failed send rejects the change and leaves nothing unhandled', async () => {
   const { unit, bus, done } = await rig();
   const unhandled = [];
@@ -176,4 +213,21 @@ test('a session closed while opening leaves nothing running', async () => {
   } finally {
     await done();
   }
+});
+
+test('closing during a pending bus acquisition does not release another session', async () => {
+  let finishAcquire;
+  const bus = {
+    users: 1,
+    acquire() { this.users++; return new Promise((resolve) => { finishAcquire = resolve; }); },
+    release() { this.users--; },
+    off() {},
+  };
+  const unit = new Em373xUnit({ host: '127.0.0.1', model: MODELS.em3731, bus });
+  const opening = unit.open();
+  await unit.close();
+  assert.equal(bus.users, 2);
+  finishAcquire();
+  await assert.rejects(opening, /closed/);
+  assert.equal(bus.users, 1);
 });

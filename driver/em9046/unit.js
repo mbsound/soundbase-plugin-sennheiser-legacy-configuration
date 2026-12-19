@@ -404,7 +404,7 @@ export class Em9046Unit extends EventEmitter {
 
   /** Whether an address the receiver names as holding remote access is this computer. */
   isUs(ip) {
-    return !ip || ip === '127.0.0.1' || ip === this.grantedAs || ip === this.client?.connection?.socket?.localAddress || localIps().includes(ip);
+    return Boolean(ip) && (ip === this.client?.connection?.socket?.localAddress || localIps().includes(ip));
   }
 
   /**
@@ -423,10 +423,9 @@ export class Em9046Unit extends EventEmitter {
     await this.client.setValueForKeyPath(NSNull, 'mainframe.remoteip');
     const after = str(await this.client.valueForKeyPath('mainframe.remoteip'));
     this.values['mainframe.remoteip'] = after;
-    // asked while it was free: whatever address the receiver now names is how it sees this computer
-    if (!before && after) this.grantedAs = after;
     if (after && !this.isUs(after)) throw new Em9046Error(`another computer (${after}) has remote access to this receiver`);
-    this.haveRemote = Boolean(after);
+    if (!after) throw new Em9046Error('the receiver did not confirm remote access');
+    this.haveRemote = true;
   }
 
   async set(path, value) {
@@ -435,8 +434,19 @@ export class Em9046Unit extends EventEmitter {
     try {
       await this.ensureRemote();
       await client.setValueForKeyPath(value, path);
-      this.values[path] = await client.valueForKeyPath(path);
+      const expected = plain(value);
+      let confirmed = false;
+      for (let attempt = 0; attempt < 5 && !this.closed; attempt++) {
+        const actual = plain(await client.valueForKeyPath(path));
+        this.values[path] = actual;
+        if (actual === expected) {
+          confirmed = true;
+          break;
+        }
+        if (attempt < 4) await sleep(150);
+      }
       if (this.closed) throw gone('the receiver went offline during the change');
+      if (!confirmed) throw new Em9046Error(`the receiver did not confirm the change to ${path}`);
       await this.poll();
     } catch (err) {
       // a timeout or a dropped connection, as opposed to the receiver saying no

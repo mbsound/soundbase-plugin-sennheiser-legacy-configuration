@@ -165,6 +165,56 @@ test('remote access held by another computer refuses changes and is not released
   assert.equal(fake.table['mainframe.remoteip'], '192.0.2.9');
 });
 
+test('a competing controller acquiring access during our request cannot authorize a write', async () => {
+  const { unit, fake, done } = await rig();
+  try {
+    await unit.open();
+    const original = fake.set.bind(fake);
+    fake.set = (path, value) => {
+      if (path === 'mainframe.remoteip') fake.table[path] = '192.0.2.9';
+      return original(path, value);
+    };
+    await assert.rejects(unit.setChannel(1, 'presets.frequency', 600000), /another computer/);
+    assert.notEqual(fake.table['mainframe.channel_1.presets.frequency'], 600000);
+    assert.equal(unit.haveRemote, false);
+  } finally {
+    await done();
+  }
+  assert.equal(fake.table['mainframe.remoteip'], '192.0.2.9');
+});
+
+test('a receiver that leaves remote access unclaimed does not receive a write', async () => {
+  const { unit, fake, done } = await rig();
+  try {
+    await unit.open();
+    const original = fake.set.bind(fake);
+    fake.set = (path, value) => {
+      if (path === 'mainframe.remoteip') return;
+      return original(path, value);
+    };
+    await assert.rejects(unit.setChannel(1, 'presets.frequency', 600000), /did not confirm remote access/);
+    assert.notEqual(fake.table['mainframe.channel_1.presets.frequency'], 600000);
+  } finally {
+    await done();
+  }
+});
+
+test('a change is not reported as successful when the receiver ignores it', async () => {
+  const { unit, fake, done } = await rig();
+  try {
+    await unit.open();
+    const original = fake.set.bind(fake);
+    fake.set = (path, value) => {
+      if (path === 'mainframe.channel_1.presets.frequency') return;
+      return original(path, value);
+    };
+    await assert.rejects(unit.setChannel(1, 'presets.frequency', 600000), /did not confirm/);
+    assert.notEqual(fake.table['mainframe.channel_1.presets.frequency'], 600000);
+  } finally {
+    await done();
+  }
+});
+
 test('meters are observed when a direct read returns nothing, or is refused', async () => {
   for (const mode of [true, 'raise']) {
     const { unit, done } = await rig({ pushLevelsOnly: mode });

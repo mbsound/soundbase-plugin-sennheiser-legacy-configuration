@@ -137,4 +137,6 @@ export function reportExtras(onState, status) {
   const per = (fn) => ({ channels: Object.fromEntries(status.channels.map((c, i) => [i + 1, fn(c)])) });
   onState(X('alerts'), per((c) => c.alerts));
   onState(X('preset'), per((c) => c.preset ?? ''));
+  onState(X('g2RfA'), per((c) => c.rfPercent ? `${c.rfPercent[0]} %` : ''));
+  onState(X('g2RfB'), per((c) => c.rfPercent ? `${c.rfPercent[1]} %` : ''));
 }

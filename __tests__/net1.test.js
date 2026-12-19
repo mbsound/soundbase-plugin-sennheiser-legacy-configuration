@@ -4,7 +4,7 @@ import * as P from '../driver/net1/packets.js';
 import { TYPE, newRecord } from '../driver/net1/types.js';
 import { Net1Bus } from '../driver/net1/bus.js';
 import { Net1Unit } from '../driver/net1/unit.js';
-import { buildSettings } from '../driver/net1/settings.js';
+import { buildSettings, reportExtras } from '../driver/net1/settings.js';
 import { FakeNet1 } from '../driver/fake/fake-net1.js';
 import { Store } from '../driver/common/store.js';
 import { mkdtempSync } from 'node:fs';
@@ -48,6 +48,31 @@ test('images reassemble from fragments', () => {
   assert.deepEqual(r.push('a', parts[2]).image, img);
 });
 
+test('a truncated receiver block invalidates the image instead of shifting later ports', () => {
+  const fake = new FakeNet1();
+  const image = fake.image();
+  const firstBlock = 6 + P.COMMAND_BLOCK + 0x60;
+  image.writeUInt16BE(image.length, firstBlock);
+  assert.equal(P.parseNet1Image(image), null);
+});
+
+test('closing during a pending bus acquisition does not release another session', async () => {
+  let finishAcquire;
+  const bus = {
+    users: 1,
+    acquire() { this.users++; return new Promise((resolve) => { finishAcquire = resolve; }); },
+    release() { this.users--; },
+    off() {},
+  };
+  const unit = new Net1Unit({ host: '127.0.0.1', bus });
+  const opening = unit.open();
+  await unit.close();
+  assert.equal(bus.users, 2);
+  finishAcquire();
+  await assert.rejects(opening, /closed/);
+  assert.equal(bus.users, 1);
+});
+
 test('every receiver type on the ports is decoded', async () => {
   const { unit, wait, done } = await rig();
   try {
@@ -63,7 +88,11 @@ test('every receiver type on the ports is decoded', async () => {
     assert.equal(em300.banks[0].filter(Boolean).length, 8);
     assert.equal(em500.banks[0].filter(Boolean).length, 20);
     assert.equal(em500.batteryPercent, 75);
-    assert.ok(em300.rf[0] >= -100 && em300.rf[0] <= -20);
+    assert.deepEqual(em300.rf, []);
+    assert.ok(em300.rfPercent[0] >= 0 && em300.rfPercent[0] <= 100);
+    const reported = new Map();
+    reportExtras((key, value) => reported.set(key, value), s);
+    assert.equal(reported.get('x.sennheiser-legacy.g2RfA').channels[3], `${em300.rfPercent[0]} %`);
     assert.equal(sr.rf.length, 0);
     assert.equal(sr.txOn, true);
     assert.equal(sr.banks[0].filter(Boolean).length, 12);
@@ -268,6 +297,55 @@ test('remote access taken by another controller refuses changes', async () => {
     await done();
   }
   assert.equal(fake.remote, 1); // and it is not released on the way out
+});
+
+test('pending transmitter settings are discarded when remote access changes hands', async () => {
+  const { unit, fake, set, wait, done } = await rig();
+  try {
+    await unit.open();
+    await set('txRfPower', 'High', 1);
+    await wait(250);
+    assert.equal(fake.records.get(1)[3] & 7, 5);
+    fake.holder = [192, 0, 2, 77];
+    await wait(350);
+    assert.equal(unit.haveRemote, false);
+    assert.equal(fake.records.get(1)[3] & 7, 0);
+    assert.equal(unit.status.channels[0].tx.rfPower, undefined);
+    await assert.rejects(set('txRfPower', 'Low', 1), /another computer/);
+  } finally {
+    await done();
+  }
+});
+
+test('a NET 1 that acknowledges but does not grant remote access receives no setting change', async () => {
+  const { unit, fake, set, done } = await rig();
+  try {
+    await unit.open();
+    const original = fake.apply.bind(fake);
+    fake.apply = (command) => command.target === 0 && command.id === P.CMD.enableRemote ? 0 : original(command);
+    await assert.rejects(set('booster', 'On', 1), /did not confirm remote access/);
+    assert.equal(fake.receivers.get(1).booster, 0);
+    assert.equal(fake.commands.some((command) => command.target === 1), false);
+  } finally {
+    await done();
+  }
+});
+
+test('unknown trailing bytes are not presented as an EM 3532 channel name', async () => {
+  const { unit, fake, wait, done } = await rig();
+  try {
+    const original = fake.em3532Block.bind(fake);
+    fake.em3532Block = (receiver) => {
+      const block = Buffer.concat([original(receiver), Buffer.from('NOT-A-NAME')]);
+      block.writeUInt16BE(block.length, 0);
+      return block;
+    };
+    await unit.open();
+    await wait(150);
+    assert.equal(unit.status.channels[0].name, '');
+  } finally {
+    await done();
+  }
 });
 
 test('a session reopened right after a loss can still send commands', async () => {

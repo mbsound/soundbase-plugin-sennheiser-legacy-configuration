@@ -71,7 +71,11 @@ export class Em373xUnit extends EventEmitter {
 
   async open() {
     await this.bus.acquire();
-    if (this.closed) throw new Em373xError('the session was closed'); // close() has already let the bus go
+    if (this.closed) {
+      this.bus.release();
+      throw new Em373xError('the session was closed');
+    }
+    this.acquired = true;
     this.bus.on(`from:${this.host}`, this.onPacket);
     try {
       const first = this.rx.map((_, r) => this.waitFor('attrib1Reply', r, this.timing.openTimeoutMs).then(() => true, () => false));
@@ -170,9 +174,10 @@ export class Em373xUnit extends EventEmitter {
     if (!parsed) return;
     if (parsed.header.mac) this.mac = parsed.header.mac;
     if (parsed.header.remote != null) this.header.remote = parsed.header.remote;
-    if (parsed.header.remoteIp != null || parsed.header.remote === false) this.header.remoteIp = parsed.header.remoteIp;
+    if (parsed.header.remoteIp !== undefined) this.header.remoteIp = parsed.header.remoteIp;
+    else if (parsed.header.remote === false) this.header.remoteIp = null;
     // access given up, or taken by someone else, is no longer ours
-    if (this.haveRemote && (this.header.remote === false || this.remoteHolder)) this.haveRemote = false;
+    if (this.haveRemote && (this.header.remote === false || !this.header.remoteIp || this.remoteHolder)) this.haveRemote = false;
     const { header, ...values } = parsed;
     if (kind === 'attrib1Reply') Object.assign(r.a1, values);
     else if (kind === 'attrib2Reply') r.banks = values.banks;
@@ -212,7 +217,7 @@ export class Em373xUnit extends EventEmitter {
   get remoteHolder() {
     if (!this.header.remote || !this.header.remoteIp) return null;
     const ip = this.header.remoteIp;
-    return ip === this.myIp || ip === this.grantedAs || localAddresses().includes(ip) ? null : ip;
+    return ip === this.myIp || localAddresses().includes(ip) ? null : ip;
   }
 
   // -------------------------------------------------------------------------
@@ -289,8 +294,7 @@ export class Em373xUnit extends EventEmitter {
   async ensureRemote() {
     const holder = this.remoteHolder;
     if (holder) throw new Em373xError(`another computer (${holder}) has remote access to this receiver`);
-    if (this.haveRemote) return;
-    const free = !this.header.remote;
+    if (this.haveRemote && this.header.remote && this.header.remoteIp) return;
     for (let i = 0; i < REMOTE_TRIES; i++) {
       const granted = this.until('attrib1Reply', 0, () => this.header.remote === true, this.timing.replyTimeoutMs);
       await this.send(P.remoteAccess(true, this.myIp));
@@ -299,9 +303,8 @@ export class Em373xUnit extends EventEmitter {
       } catch {
         continue;
       }
-      // the receiver names the holder its own way (it may see this computer at another address)
-      if (free && this.header.remoteIp) this.grantedAs = this.header.remoteIp;
       if (this.remoteHolder) throw new Em373xError(`another computer (${this.remoteHolder}) has remote access to this receiver`);
+      if (!this.header.remoteIp) throw new Em373xError('the receiver did not report who holds remote access');
       this.haveRemote = true;
       return;
     }
@@ -431,7 +434,8 @@ export class Em373xUnit extends EventEmitter {
     // give back only what is still ours
     if (this.haveRemote && !this.remoteHolder) await this.send(P.remoteAccess(false, this.myIp)).catch(() => {});
     this.bus.off(`from:${this.host}`, this.onPacket);
-    this.bus.release();
+    if (this.acquired) this.bus.release();
+    this.acquired = false;
   }
 
   lose(err) {

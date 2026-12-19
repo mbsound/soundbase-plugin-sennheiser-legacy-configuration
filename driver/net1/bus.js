@@ -173,6 +173,11 @@ export class Net1Bus extends EventEmitter {
     return this.downlinks.get(host)?.ports.find((p) => p.port === port)?.record ?? null;
   }
 
+  /** Discard pending transmitter changes when this controller loses remote access. */
+  clearRecords(host) {
+    for (const port of this.downlinks.get(host)?.ports ?? []) port.record = newRecord(port.type);
+  }
+
   /** The image; `slot` is the command block it carries (an empty one for everyone but the command's NET 1). */
   image(slot = this.slot) {
     const hosts = [...this.watched.entries()].filter(([, w]) => w.base != null);

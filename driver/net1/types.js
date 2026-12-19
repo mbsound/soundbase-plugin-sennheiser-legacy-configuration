@@ -10,8 +10,6 @@ import { rawToUv, uvToDbm, afPercent as em3532AfPercent, batteryPercent as em353
 const G2 = JSON.parse(readFileSync(new URL('../data/net1-g2.json', import.meta.url), 'utf8'));
 const at = (table, raw) => table[Math.max(0, Math.min(255, raw | 0))];
 const pctToDb = (pct) => (pct > 0 ? Math.round(20 * Math.log10(pct / 100) * 10) / 10 : -60);
-/** A meter reading in percent of the receiver's own scale, on the card's −100…−20 dBm bar. */
-const pctToBar = (pct) => Math.round((-100 + 0.8 * pct) * 10) / 10;
 
 export const TYPE = Object.freeze({ EM300G2: 1, EM500G2: 2, EM550G2: 3, EM3532: 4, SR300G2: 5, EWG2OLD: 11 });
 export const TYPE_NAMES = Object.freeze({ 1: 'EM 300 G2', 2: 'EM 500 G2', 3: 'EM 550 G2', 4: 'EM 3532', 5: 'SR 300 IEM G2', 11: 'ew G2 (old firmware)' });
@@ -85,7 +83,8 @@ function decodeEmG2(block, { eq, channels }) {
     banks: g2Table(block, 0x42, channels, lowerKhz, upperKhz, 0x2b),
     channelsPerBank: channels,
     rfPercent: rfPct,
-    rf: rfPct.map(pctToBar),
+    // These receivers provide a relative percentage, not an absolute dBm value.
+    rf: [],
     afPercent: afPct,
     af: pctToDb(afPct),
     lowRf: rfPct.every((p) => p < squelchPct),
@@ -160,12 +159,8 @@ function decodeEm3532(block) {
   const afPct = em3532AfPercent(block.readUInt16BE(3));
   const mute = full ? block[0xb8] !== 0 : false;
   const lowRf = rfRaw.every((v) => v < squelch);
-  // the block is 191 bytes; a longer one may carry a name after it
-  const extra = block.length >= 0xbf + 10 ? block.subarray(0xbf, 0xbf + 10) : null;
-  const reported = extra && /^[\x20-\x7e]+\0*$/.test(extra.toString('latin1').replace(/\0+$/, '\0')) ? extra.toString('latin1').replace(/\0.*$/s, '').trimEnd() : null;
   return {
     kind: 'em3532',
-    ...(reported ? { name: reported } : {}),
     channelIndex: block[10],
     channelNumber: full ? block[0x98 + index] : null,
     frequencyKhz: block.readUInt32BE(11),
