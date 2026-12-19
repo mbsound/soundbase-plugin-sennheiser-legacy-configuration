@@ -7,6 +7,7 @@
 
 import { EventEmitter } from 'node:events';
 import * as P from './packets.js';
+import { logOnce, hex } from '../common/log.js';
 import { localAddressFor, localAddresses } from './bus.js';
 
 export const MODELS = Object.freeze({
@@ -83,6 +84,7 @@ export class Em373xUnit extends EventEmitter {
       const answered = await Promise.all(first);
       if (this.closed) throw new Em373xError('the session was closed');
       if (!answered[0]) throw new Em373xError(`the receiver at ${this.host} did not answer`);
+      if (answered.includes(false)) logOnce(`em373x-rx2:${this.host}`, 'warn', `EM 373x at ${this.host}: receiver 1 answered, receiver 2 did not`);
       if (answered.includes(false)) throw new Em373xError(`only one receiver answered at ${this.host}: an EM 3731 has to be added as an EM 3731`);
       // a moment for the status stream, which carries the tuning range, to start
       if (!this.rx[0].st.lowerKhz) await this.waitFor('statusReply', 0, 1000).catch(() => {});
@@ -171,7 +173,10 @@ export class Em373xUnit extends EventEmitter {
     else if (kind === 'attrib2Reply') parsed = P.parseAttrib2(buf);
     else if (kind === 'statusReply') parsed = P.parseStatus(buf);
     else return;
-    if (!parsed) return;
+    if (!parsed) {
+      logOnce(`em373x-unparsed:${this.host}:${kind}:${buf.length}`, 'warn', `EM 373x at ${this.host}: ${kind} could not be read, ${hex(buf)}`);
+      return;
+    }
     if (parsed.header.mac) this.mac = parsed.header.mac;
     if (parsed.header.remote != null) this.header.remote = parsed.header.remote;
     if (parsed.header.remoteIp !== undefined) this.header.remoteIp = parsed.header.remoteIp;

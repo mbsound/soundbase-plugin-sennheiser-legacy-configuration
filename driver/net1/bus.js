@@ -7,7 +7,8 @@ import dgram from 'node:dgram';
 import { EventEmitter } from 'node:events';
 import * as P from './packets.js';
 import { localAddresses } from '../em373x/bus.js';
-import { TYPE, newRecord } from './types.js';
+import { TYPE, TYPES, newRecord } from './types.js';
+import { logOnce, hex } from '../common/log.js';
 
 const SEND_EVERY_MS = 100;
 // Controllers take addresses N × 10000: the first is 0, then 10000, 20000…, and
@@ -118,9 +119,16 @@ export class Net1Bus extends EventEmitter {
       if (!whole || whole.base === this.base || whole.base === P.UNICAST_BASE) return;
       net1 = P.parseNet1Image(whole.image);
     } catch {
-      return; // a garbled datagram is dropped
+      logOnce(`net1-garbled:${rinfo.address}:${msg.length}`, 'info', `NET 1 port: datagram from ${rinfo.address}:${rinfo.port} could not be read, ${hex(msg)}`);
+      return;
     }
+    if (whole && !net1) logOnce(`net1-notimage:${rinfo.address}:${whole.image.length}`, 'info', `NET 1 port: image from ${rinfo.address} is not one we know (base ${whole.base}), ${hex(whole.image)}`);
     if (!net1) return;
+    const layout = net1.ports.map((p) => `${p.port}:${p.type}/${p.block.length}`).join(' ');
+    logOnce(`net1-layout:${rinfo.address}:${layout}`, 'info', `NET 1 at ${rinfo.address} (base ${whole.base}, "${net1.name}"): ports ${layout || 'none'} (port:type/block bytes)`);
+    for (const p of net1.ports) {
+      if (!TYPES[p.type]) logOnce(`net1-type:${rinfo.address}:${p.port}:${p.type}`, 'info', `NET 1 at ${rinfo.address}: port ${p.port} holds an unknown receiver type ${p.type}, ${hex(p.block)}`);
+    }
     const w = this.watched.get(rinfo.address);
     if (w) {
       w.base = whole.base;

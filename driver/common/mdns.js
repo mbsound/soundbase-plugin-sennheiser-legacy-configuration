@@ -6,10 +6,12 @@
 
 import dgram from 'node:dgram';
 import os from 'node:os';
+import { logOnce, hex } from './log.js';
 
 const MDNS_ADDR = '224.0.0.251';
 const MDNS_PORT = 5353;
 const T = Object.freeze({ A: 1, PTR: 12, TXT: 16, SRV: 33, ANY: 255 });
+const SERVICE_TYPES = '_services._dns-sd._udp.local';
 
 function encodeName(name) {
   const parts = name.replace(/\.$/, '').split('.');
@@ -153,6 +155,11 @@ export async function browse(service, { timeoutMs = 2000, interfaces = interface
     try {
       const records = parseMessage(msg);
       if (records.length) heard.push({ records, from: rinfo.address });
+      // an answer that looks like it comes from Sennheiser gear is kept whole in the log, once
+      const text = msg.toString('latin1').toLowerCase();
+      if ((msg.readUInt16BE(2) & 0x8000) && /sennheiser|em37|em 37|9046|digital9000|net ?1|netone|em3532/.test(text)) {
+        logOnce(`mdns:${rinfo.address}:${msg.toString('base64')}`, 'info', `Bonjour answer from ${rinfo.address}: ${records.map((r) => `${r.type === T.PTR ? 'PTR' : r.type === T.SRV ? 'SRV' : r.type === T.TXT ? 'TXT' : 'A'} ${r.name} -> ${JSON.stringify(r.data)}`).join('; ')} | raw ${hex(msg, 600)}`);
+      }
     } catch {
       /* a malformed answer is ignored */
     }
@@ -202,7 +209,8 @@ export async function browse(service, { timeoutMs = 2000, interfaces = interface
   };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const services = parent ? [service, parent] : [service];
-  ask(services);
+  // every service type on the network, so a receiver advertising under another name still shows in the log
+  ask([...services, SERVICE_TYPES]);
   await wait(Math.min(400, timeoutMs / 4));
   ask(services);
   await wait(timeoutMs / 2);
@@ -230,6 +238,13 @@ export async function browse(service, { timeoutMs = 2000, interfaces = interface
       if (names.length) by.set(h.from, [...new Set([...(by.get(h.from) ?? []), ...names])]);
     }
     report.heard = [...by].map(([from, names]) => ({ from, names }));
+    // every responder and what it advertises, in a few words each
+    const all = new Map();
+    for (const h of heard) {
+      const names = h.records.filter((r) => r.type === T.PTR).map((r) => (lower(r.name) === lower(SERVICE_TYPES) ? r.data : `${r.data}`));
+      if (names.length) all.set(h.from, [...new Set([...(all.get(h.from) ?? []), ...names])]);
+    }
+    report.responders = [...all].slice(0, 60).map(([from, names]) => `${from}: ${names.slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}`);
   }
   // `direct`: the instances answered for the subtype itself, not only for the parent service
   const direct = collect(service, heard);

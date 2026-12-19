@@ -1,3 +1,4 @@
+import * as P from './packets.js';
 // The EM 3731 / EM 3732 family as the adapter sees it.
 
 import { Em373xUnit, MODELS, modelFromAdvert } from './unit.js';
@@ -14,7 +15,26 @@ export const family = {
 
   async discover(report = {}) {
     // units that answer only for the parent service are kept when their TXT Model or name says which model
-    const found = await browse(SERVICE, { parentFallback: true, report });
+    // receivers on these ports are noted too, whether or not Bonjour finds them
+    const bus = sharedBus();
+    const heard = new Map();
+    const onHeard = ({ from, what }) => heard.set(from, what ? `${what.kind}` : 'unrecognised packet');
+    const listening = await bus.acquire().then(() => true, (err) => {
+      report.problems = [...(report.problems ?? []), `EM 373x ports ${P.PORT}/${P.UNICAST_PORT}: ${err.code ?? err.message}`];
+      return false;
+    });
+    if (listening) bus.on('heard', onHeard);
+    let found;
+    try {
+      found = await browse(SERVICE, { parentFallback: true, report });
+    } finally {
+      if (listening) {
+        bus.off('heard', onHeard);
+        report.problems = [...(report.problems ?? []), ...(bus.warnings ?? [])];
+        bus.release();
+      }
+    }
+    report.packets = [...heard].map(([from, kind]) => `${from} (${kind})`);
     report.found = found.map((f) => `${f.instance} @ ${f.address} (${f.txt.Model ?? 'no Model'})`);
     const byHost = new Map();
     for (const f of found) {

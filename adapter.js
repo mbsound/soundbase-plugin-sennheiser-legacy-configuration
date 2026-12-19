@@ -10,6 +10,8 @@ import { HttpError } from '@soundbase/plugin-shell';
 import { FAMILIES } from './driver/families.js';
 import { toProperties, reportSettings, SettingError, GROUPS } from './driver/common/settings.js';
 import { PLUGIN_ID, X } from './driver/common/ids.js';
+import { log, logOnce } from './driver/common/log.js';
+export { log };
 
 export { PLUGIN_ID, X };
 export const NET_ID_PREFIX = 'net:';
@@ -92,20 +94,18 @@ export const getSimulator = (modelId) => simulators.get(modelId) ?? null;
 let lastFind = { at: 0, units: [], pending: null };
 let lastSummary = '';
 
-/** A line in the plugin's log (the host keeps everything written after the handshake). */
-export function log(level, message) {
-  process.stdout.write(`[${new Date().toISOString()}] [${level}] ${message}\n`);
-}
-
 /** What one round of finding receivers saw, in a few lines; logged only when it changes. */
 function summarize(reports) {
   const lines = [];
   const ifaces = [...new Set(reports.flatMap((r) => r.interfaces ?? []))];
   lines.push(`network interfaces: ${ifaces.length ? ifaces.join(', ') : 'none with an IPv4 address'}`);
+  const responders = [...new Set(reports.flatMap((r) => r.responders ?? []))];
+  lines.push(`Bonjour responders: ${responders.length ? responders.join('; ') : 'none answered'}`);
   for (const r of reports) {
     const found = r.found?.length ? r.found.join('; ') : 'nothing';
     const heard = r.heard?.length ? ` (Bonjour answers from ${r.heard.map((h) => `${h.from}: ${h.names.join(', ')}`).join('; ')})` : '';
-    lines.push(`${r.family}: ${found}${heard}`);
+    const packets = r.packets?.length ? ` (packets from ${r.packets.join('; ')})` : '';
+    lines.push(`${r.family}: ${found}${heard}${packets}`);
     for (const p of r.problems ?? []) lines.push(`${r.family}: ${p}`);
   }
   return lines.join(' | ');
@@ -338,7 +338,14 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
     u.on('lost', (err) => {
       if (unit === u) onLost(err, host);
     });
-    const id = await u.open();
+    let id;
+    try {
+      id = await u.open();
+    } catch (err) {
+      logOnce(`open:${device?.id}:${err.message}`, 'warn', `${model.name} at ${host}: could not connect (${err.message})`);
+      throw err;
+    }
+    logOnce(`opened:${device?.id}:${JSON.stringify(id)}`, 'info', `${model.name} at ${host}: connected, reports ${JSON.stringify(id)}`);
     if (closed) {
       await u.close();
       throw new Error('the device was removed while it was connecting');
@@ -366,6 +373,7 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
   }
 
   function onLost(err, host) {
+    log('warn', `${model.name} at ${host}: connection lost (${err?.message ?? err})`);
     if (closed) return;
     unit = null;
     emit('connection', { connected: false });

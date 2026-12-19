@@ -231,3 +231,24 @@ test('closing during a pending bus acquisition does not release another session'
   await assert.rejects(opening, /closed/);
   assert.equal(bus.users, 1);
 });
+
+test('a packet that is not one we know is written to the log, so a tester can send it', async () => {
+  const { bus, done } = await rig();
+  const lines = [];
+  const write = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk, ...rest) => {
+    lines.push(String(chunk));
+    return write(chunk, ...rest);
+  };
+  try {
+    const junk = Buffer.from('deadbeef0102030405060708', 'hex');
+    bus.dispatch(junk, { address: '192.0.2.50', port: 8137 });
+    bus.dispatch(junk, { address: '192.0.2.50', port: 8137 });
+  } finally {
+    process.stdout.write = write;
+    await done();
+  }
+  const hits = lines.filter((l) => l.includes('unrecognised packet from 192.0.2.50'));
+  assert.equal(hits.length, 1); // once, however often it arrives
+  assert.match(hits[0], /12 bytes: deadbeef 01020304 05060708/);
+});

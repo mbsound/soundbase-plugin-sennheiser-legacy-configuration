@@ -7,6 +7,7 @@
 //
 // Events: 'status' (status) after every poll; 'lost' (Error).
 
+import { logOnce, hex } from '../common/log.js';
 import { EventEmitter } from 'node:events';
 import os from 'node:os';
 import { connect, NSNull, NSNumber } from './gsdo.js';
@@ -138,6 +139,7 @@ export class Em9046Unit extends EventEmitter {
       }
       this.client = client;
       client.on('disconnect', () => this.lose(new Em9046Error(`the receiver at ${this.host} closed the connection`)));
+      client.connection.on('requestError', (err) => logOnce(`em9046-req:${this.host}:${err.message}`, 'warn', `EM 9046 at ${this.host}: a message could not be read (${err.message})`));
       client.on('error', (err) => this.lose(new Em9046Error(`the connection to ${this.host} failed (${err.message})`)));
       await client.rootProxy();
       // what is fitted decides which keys exist: read that first
@@ -191,6 +193,7 @@ export class Em9046Unit extends EventEmitter {
       } catch (err) {
         if (!isDoException(err)) throw err;
         this.unknown.add(p);
+        logOnce(`em9046-unknown:${this.host}:${p}`, 'info', `EM 9046 at ${this.host}: refused key ${p} (${err.reason ?? err.message})`);
       }
     }
     return got;
@@ -254,11 +257,15 @@ export class Em9046Unit extends EventEmitter {
   async pollLevels() {
     if (this.levelMode === 'observe') return;
     let levels = null;
+    let raw;
     try {
-      levels = parseLevels(plain(await this.client.valueForKeyPath(LEVELS)));
+      raw = plain(await this.client.valueForKeyPath(LEVELS));
+      levels = parseLevels(raw);
     } catch (err) {
       if (!isDoException(err)) throw err;
+      raw = `refused (${err.reason ?? err.message})`;
     }
+    if (!levels) logOnce(`em9046-levels:${this.host}`, 'info', `EM 9046 at ${this.host}: meters could not be read directly (${Buffer.isBuffer(raw) ? hex(raw) : typeof raw === 'string' ? raw : JSON.stringify(raw)?.slice(0, 200)}); observing them instead`);
     if (levels) {
       this.levels = levels;
       this.emit('meters', this.status);

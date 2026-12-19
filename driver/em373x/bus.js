@@ -7,6 +7,7 @@ import dgram from 'node:dgram';
 import os from 'node:os';
 import { EventEmitter } from 'node:events';
 import { PORT, UNICAST_PORT, MULTICAST, classify } from './packets.js';
+import { logOnce, hex } from '../common/log.js';
 
 export class Em373xBus extends EventEmitter {
   /**
@@ -55,6 +56,7 @@ export class Em373xBus extends EventEmitter {
 
   async start() {
     this.warnings = [];
+    this.unknownFrom = new Map();
     this.main = await this.open(this.listenPort, true);
     if (this.unicastPort != null) {
       try {
@@ -102,6 +104,15 @@ export class Em373xBus extends EventEmitter {
 
   dispatch(msg, rinfo) {
     const what = classify(msg);
+    if (!what) {
+      // something on these ports that is not a packet we know: kept in the log, a few per sender
+      const n = (this.unknownFrom.get(rinfo.address) ?? 0) + 1;
+      this.unknownFrom.set(rinfo.address, n);
+      if (n <= 5) logOnce(`em373x-unknown:${rinfo.address}:${msg.subarray(0, 8).toString('hex')}:${msg.length}`, 'info', `EM 373x port ${rinfo.port === this.port ? 'listen' : rinfo.port}: unrecognised packet from ${rinfo.address}:${rinfo.port}, ${hex(msg)}`);
+    } else {
+      logOnce(`em373x-kind:${rinfo.address}:${what.kind}:${msg.length}`, 'info', `EM 373x: ${what.kind} (receiver ${what.rx + 1}) from ${rinfo.address}, ${msg.length} bytes`);
+    }
+    this.emit('heard', { from: rinfo.address, what });
     if (!what) return;
     this.emit(`from:${rinfo.address}`, { ...what, buf: msg });
   }
