@@ -1,0 +1,53 @@
+// The EM 3731 / EM 3732 family as the adapter sees it.
+
+import { Em373xUnit, MODELS, modelFromAdvert } from './unit.js';
+import { sharedBus, Em373xBus } from './bus.js';
+import { buildSettings, reportExtras } from './settings.js';
+import { FakeEm373x } from '../fake/fake-em373x.js';
+import { browse } from '../common/mdns.js';
+
+export const SERVICE = '_em373x._sub._sennheiser._udp.local';
+
+export const family = {
+  id: 'em373x',
+  models: Object.values(MODELS).map((m) => ({ id: m.id, name: m.name, channels: m.receivers })),
+
+  async discover() {
+    // units that answer only for the parent service are kept when their TXT Model names one
+    const found = await browse(SERVICE, { parentFallback: true });
+    const byHost = new Map();
+    for (const f of found) {
+      const model = modelFromAdvert(f.txt.Model ?? f.instance);
+      if (model && f.address && !byHost.has(f.address)) byHost.set(f.address, { host: f.address, modelId: model.id });
+    }
+    return [...byHost.values()];
+  },
+
+  createUnit({ host, modelId, sim }) {
+    const model = MODELS[modelId];
+    if (sim) return new Em373xUnit({ host: '127.0.0.1', model, bus: sim.bus, myIp: '127.0.0.1' });
+    return new Em373xUnit({ host, model, bus: sharedBus() });
+  },
+
+  /** A simulator for one model: its own bus, so it never touches the real ports. */
+  async simulate(modelId) {
+    const model = MODELS[modelId];
+    const bus = new Em373xBus({ listenPort: 0, unicastPort: null, multicast: null });
+    await bus.acquire();
+    const fake = await new FakeEm373x({ receivers: model.receivers, replyPort: bus.port }).start();
+    bus.devicePort = fake.port;
+    fake.animate();
+    return {
+      bus,
+      fake,
+      port: fake.port,
+      async stop() {
+        bus.release();
+        await fake.stop();
+      },
+    };
+  },
+
+  buildSettings,
+  reportExtras,
+};

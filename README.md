@@ -1,0 +1,92 @@
+# Sennheiser Legacy Configuration
+
+A SoundBase plugin for Sennheiser receivers.
+
+Monitoring and control in [SoundBase](https://soundbase.app) for Sennheiser
+receivers that SoundBase does not drive natively:
+
+| Product | Channels | Link |
+|---|---|---|
+| EM 3731 / EM 3731-II | 1 | UDP 8137/8138, found by Bonjour |
+| EM 3732 / EM 3732-II | 2 | UDP 8137/8138, found by Bonjour |
+| EM 3732 COM / EM 3732 COM-II | 2 | UDP 8137/8138, found by Bonjour |
+| EM 9046 (Digital 9000) | 8 | TCP 9046, found by Bonjour |
+| NET 1 with EM 3532, EM 300/500/550 G2 and SR 300 IEM G2 on its ports | 10 ports | UDP 8101 multicast; NET 1 units announce themselves |
+
+> **Status: 0.1.0, untested on hardware.** Every family works against its
+> simulator; none has yet been tried on a real unit. Reports from anyone with
+> one of these receivers are very welcome (see *Reporting a problem*).
+
+## What it shows and changes
+
+**EM 3731 / 3732** — per receiver: RF on both antennas, active antenna, AF
+deviation, mute, transmitter battery, bank and channel. Changes name, bank,
+channel, frequency, squelch, display, lock mode, AF out, booster feed and
+clock; on the EM 3732 COM also command mode. Shows the unit's own description
+(model, addresses, tuner ranges). The plugin takes the receiver's remote access
+before a change and gives it back when the device is removed.
+
+**EM 9046** — per channel: RF A/B, AF, diversity quality, transmitter battery,
+preset, RF mode and encryption in use, AF source. Changes receiver and channel
+names, preset, frequency, channel state, command mode, encryption and the
+transmitter sync settings the receiver offers (gain, low cut, display, lock,
+cable emulation, RF mode), with the option lists the receiver itself supplies.
+For the unit: word clock, frequency range and the output levels of analog
+output cards; network addresses, versions and operating hours are shown.
+Channels without a receiver module show "No Receiver".
+
+**NET 1** — one device with a channel per port, each showing what is plugged
+in. EM 3532: RF A/B, AF, squelch (µV), battery, mute; changes name, channel,
+frequency, squelch, standby, booster feed and remote. EM 300/500/550 G2: RF
+A/B, AF, battery, name, bank/channel, squelch, display, AF out, pilot, lock,
+and the 500/550's equalizer; the transmitter's type, name and settings they
+report. SR 300 IEM G2: AF I/II, name, bank/channel, sensitivity, mono/stereo,
+display, lock. Transmitter settings (and the EK bodypack's, for the SR 300 IEM
+G2) are held by the NET 1 and taken by the transmitter at its next sync. A
+typed frequency that is in a receiver's bank table selects that bank and
+channel; any other goes into the user bank (EM 3532: the current channel).
+Receivers on old ew G2 firmware are named but cannot be read or changed. An
+EM 3532 accepts a name but does not report it back, so the plugin remembers
+the names it sets (per NET 1 and port, on this computer) and shows them again
+after a restart; a name set elsewhere is not seen. The NET 1's IP settings are changed on its own web page.
+
+## Install
+
+Needs SoundBase Desktop 2.29 or later. Download the release zip and unpack it
+into SoundBase's plugin folder (`~/Library/Application Support/SoundBase
+Desktop/plugins/` on macOS; the `plugins` folder of SoundBase's data folder on
+Windows), then rescan plugins in SoundBase. Turn on **Simulate Receivers** in the plugin
+settings to try it with no hardware.
+
+The computer must be on the same subnet as the receivers: discovery and the
+NET 1 use link-local multicast. A NET 1 or receiver with a static address can
+be added by IP.
+
+A device that has connected once is reconnected by itself after an outage; one
+whose first connection fails stays failed until it is added again.
+
+Only one controller should change a receiver at a time. Other control
+software may hold the receiver's remote access; while it does, changes
+from SoundBase are refused with a message naming the computer that holds it.
+
+## Development
+
+```sh
+npm install
+npm test          # drivers against the simulators, and the adapter through the real shell
+npm run doctor
+npm run manifest
+npm run smoke
+```
+
+`CLAUDE.md` describes how the code is laid out; `docs/` is the general SoundBase
+plugin guide set.
+
+## Reporting a problem
+
+Open an issue with the model, firmware, what you expected and the plugin log
+(`~/Library/Application Support/SoundBase Desktop/pluginLogs/sennheiser-legacy.log`).
+
+## License
+
+MIT

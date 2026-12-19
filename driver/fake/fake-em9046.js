@@ -1,0 +1,193 @@
+// A simulated EM 9046: a key-value table served over the DO codec, with
+// moving meters. Channels 7 and 8 have no receiver module fitted and so have
+// no keys beyond their type; slot 2 holds a digital card, which has no levels.
+// A batch read that names a key the receiver does not have is refused whole.
+
+import { DOServer, DOException, NSNull, KVO } from '../em9046/gsdo.js';
+
+const ITEMS = {
+  'state.items': ['normal', 'standby', 'monitoring'],
+  'cmdmode.items': ['Off', 'Mute', 'Command'],
+  'encryption.items': ['Off', 'On'],
+  'handheld.gain.items': ['0', '3', '6', '9', '12'],
+  'handheld.lowcut.items': ['30', '60', '80', '100', '120'],
+  'handheld.lock.items': ['Off', 'On'],
+  'handheld.view.items': ['Name', 'Frequency', 'Channel'],
+  'handheld.emulation.items': ['Off', 'Type 1', 'Type 2'],
+  'handheld.rfMode.items': ['HD', 'LR'],
+  'presets.presetlist.items': Array.from({ length: 12 }, (_, i) => `1.${String(i + 1).padStart(2, '0')}`),
+};
+
+export function defaultTable() {
+  const t = {
+    'mainframe.network.name': 'EM9046',
+    'mainframe.versions.software': '4.0.1',
+    'mainframe.ophours': 3_600 * 1234,
+    'mainframe.remoteip': '',
+    'mainframe.boosterManager.activeRange.minFrequency': 470_000,
+    'mainframe.boosterManager.activeRange.maxFrequency': 798_000,
+    'mainframe.boosterManager.frequencyRanges.items': ['470000-638000', '550000-798000', '630000-798000'],
+    'mainframe.boosterManager.frequencyRanges.index': 1,
+    'mainframe.wordclock.items': ['44.1', '48.0', '88.2', '96.0', 'external'],
+    'mainframe.wordclock.index': 1,
+    'mainframe.datetime': '2026-12-18 20:15:00',
+    'mainframe.cascade.position': 1,
+    'mainframe.cascade.topID': 'EM9046',
+    'mainframe.network.ipv4.current.ipaddr': '127.0.30.1',
+    'mainframe.network.ipv4.current.netmask': '255.255.255.0',
+    'mainframe.network.ipv4.current.gateway': '0.0.0.0',
+    'mainframe.network.ether.lan1': '02:00:00:90:46:01',
+    'mainframe.network.ether.lan2': '02:00:00:90:46:02',
+  };
+  const levels = ['-10', '-5', '0', '6', '12', '18'];
+  t['mainframe.audioout_1.type'] = 'EMAudioOutAnalog';
+  t['mainframe.audioout_2.type'] = 'EMAudioOutDigital';
+  for (const k of [...Array.from({ length: 8 }, (_, i) => `xlr${i + 1}`), 'multicore']) {
+    t[`mainframe.audioout_1.${k}.level.items`] = levels;
+    t[`mainframe.audioout_1.${k}.level.selectedItem`] = '0';
+  }
+  for (let n = 1; n <= 8; n++) {
+    const c = (k, v) => (t[`mainframe.channel_${n}.${k}`] = v);
+    const fitted = n <= 6;
+    c('type', fitted ? 'EMReceiver' : 'EMReceiverNotAvailable');
+    if (!fitted) continue;
+    for (const [k, v] of Object.entries(ITEMS)) c(k, v);
+    c('handheld.name', fitted ? `MIC ${n}` : '');
+    c('state.selectedItem', 'normal');
+    c('alert', '');
+    c('handheld.batteryLifetime', fitted ? '5:30' : '');
+    c('handheld.batteryState', fitted ? 5 : 0);
+    c('handheld.rfModeActive', 'HD');
+    c('handheld.encryptionActive', 0);
+    c('presets.frequency', 500_000 + n * 1_250);
+    c('presets.frequencyArray.1', Array.from({ length: 12 }, (_, i) => 500_000 + n * 1_250 + i * 5_000));
+    c('presets.presetlist.selectedItem', '1.01');
+    c('presets.presetlist.index', 0);
+    c('handheld.afSource.item', fitted ? 'Mic' : '');
+    for (const k of ['cmdmode', 'encryption', 'handheld.gain', 'handheld.lowcut', 'handheld.lock', 'handheld.view', 'handheld.emulation', 'handheld.rfMode']) c(`${k}.index`, 0);
+  }
+  return t;
+}
+
+/** The meter block: a 4-byte header and eight 8-byte records. */
+export function levelBlock(t, fitted = 6) {
+  const b = Buffer.alloc(68);
+  for (let i = 0; i < 8; i++) {
+    const o = 4 + 8 * i;
+    if (i >= fitted) {
+      b[o] = 0x02;
+      continue;
+    }
+    const rfA = -60 - ((i * 7 + t) % 25);
+    const rfB = -65 - ((i * 5 + t * 2) % 25);
+    const af = -40 + ((i * 13 + t * 3) % 38);
+    b[o] = af > -3 ? 0x01 : 0;
+    b[o + 1] = Math.round((af + 127.5) * 2);
+    b[o + 2] = Math.round((rfA + 127.5) * 2);
+    b[o + 3] = Math.round((rfB + 127.5) * 2);
+    b[o + 4] = (6 << 5) | (5 << 1);
+  }
+  return b;
+}
+
+export class FakeEm9046 {
+  constructor({ table = defaultTable(), pushLevelsOnly = false } = {}) {
+    this.table = table;
+    this.pushLevelsOnly = pushLevelsOnly;
+    this.enforceRemote = true;
+    this.t = 0;
+    this.sets = [];
+    this.observers = [];
+    const self = this;
+    this.root = {
+      'valueForKeyPath:'(p) {
+        if (p === 'mainframe.levelinput.input' && self.pushLevelsOnly) return self.pushLevelsOnly === 'raise' ? self.get('no.such.key') : NSNull;
+        return self.get(p);
+      },
+      'valueForKey:'(k) {
+        return self.get(k);
+      },
+      'dictionaryWithValuesForKeyPaths:'(paths) {
+        return Object.fromEntries(paths.map((p) => [p, self.get(p)]));
+      },
+      'setValue:forKeyPath:'(v, p) {
+        self.set(p, v);
+      },
+      'proxyAddObserver:forKeyPath:options:context:'(observer, keyPath, options, ctx) {
+        self.observers.push({ observer, keyPath, context: ctx?.[0] ?? 0, conn: self.conn });
+        if (options & KVO.Initial) setImmediate(() => self.notify(keyPath));
+      },
+      'proxyRemoveObserver:forKeyPath:'(observer, keyPath) {
+        self.observers = self.observers.filter((o) => !(o.keyPath === keyPath && o.observer?.target === observer?.target));
+      },
+    };
+  }
+
+  get(p) {
+    if (p === 'mainframe.levelinput.input') return levelBlock(this.t);
+    if (!(p in this.table)) throw new DOException('NSUnknownKeyException', `not key value coding-compliant for the key ${p}`);
+    return this.table[p];
+  }
+
+  set(p, v) {
+    this.sets.push({ path: p, value: v });
+    if (p === 'mainframe.remoteip') {
+      const holder = this.table[p];
+      const asker = this.peer ?? '127.0.0.1';
+      // asking (a null write) grants free access to the asker; a holder is not displaced or released by others
+      if (holder && holder !== asker) return;
+      v = v === NSNull || v == null ? asker : v;
+    } else if (this.enforceRemote && this.table['mainframe.remoteip'] !== (this.peer ?? '127.0.0.1')) return;
+    this.table[p] = typeof v === 'string' ? v : v?.valueOf?.() ?? v;
+    const m = /^mainframe\.channel_(\d)\.presets\.presetlist\.index$/.exec(p);
+    if (m) this.table[`mainframe.channel_${m[1]}.presets.presetlist.selectedItem`] = this.table[`mainframe.channel_${m[1]}.presets.presetlist.items`][this.table[p]] ?? '';
+    const f = /^mainframe\.channel_(\d)\.presets\.frequency$/.exec(p);
+    if (f) {
+      // a frequency that is not the selected preset's leaves no preset selected
+      const n = f[1];
+      const idx = this.table[`mainframe.channel_${n}.presets.presetlist.index`];
+      const bank = String(this.table[`mainframe.channel_${n}.presets.presetlist.items`]?.[0] ?? '').split('.')[0];
+      if (this.table[`mainframe.channel_${n}.presets.frequencyArray.${bank}`]?.[idx] !== this.table[p]) this.table[`mainframe.channel_${n}.presets.presetlist.selectedItem`] = '';
+    }
+    this.notify(p);
+  }
+
+  /** Switch a channel to another preset bank, as from the front panel. */
+  switchBank(n, bank, base) {
+    const c = (k) => `mainframe.channel_${n}.${k}`;
+    delete this.table[c(`presets.frequencyArray.${String(this.table[c('presets.presetlist.items')][0]).split('.')[0]}`)];
+    this.table[c('presets.presetlist.items')] = Array.from({ length: 12 }, (_, i) => `${bank}.${String(i + 1).padStart(2, '0')}`);
+    this.table[c(`presets.frequencyArray.${bank}`)] = Array.from({ length: 12 }, (_, i) => base + i * 1_000);
+    this.table[c('presets.presetlist.index')] = 0;
+    this.table[c('presets.presetlist.selectedItem')] = `${bank}.01`;
+    this.table[c('presets.frequency')] = base;
+  }
+
+  notify(keyPath) {
+    for (const o of this.observers) {
+      if (o.keyPath !== keyPath || !o.conn || o.conn.closed) continue;
+      o.conn.invoke(o.observer, 'proxyObserveValueForKeyPath:ofObject:change:context:', [keyPath, null, { kind: 1, new: this.get(keyPath) }, [o.context]]).catch(() => {});
+    }
+  }
+
+  async start(host = '127.0.0.1', port = 0) {
+    this.server = new DOServer({ rootObject: this.root, boolType: 'C' });
+    this.server.on('error', () => {}); // a client that sends rubbish or hangs up is only that client's problem
+    this.server.on('connection', (c) => (this.conn = c));
+    this.port = await this.server.listen(port, host);
+    return this;
+  }
+
+  animate() {
+    this.timer = setInterval(() => {
+      this.t += 1;
+      if (this.observers.some((o) => o.keyPath === 'mainframe.levelinput.input')) this.notify('mainframe.levelinput.input');
+    }, 200);
+    this.timer.unref?.();
+  }
+
+  async stop() {
+    clearInterval(this.timer);
+    this.server?.close();
+  }
+}

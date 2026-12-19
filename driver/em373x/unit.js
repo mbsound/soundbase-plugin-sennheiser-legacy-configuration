@@ -1,0 +1,443 @@
+// One EM 3731 / EM 3732 on the network: polls each of its receivers over the
+// shared UDP bus and turns what comes back into the plugin's normalized status.
+//
+// Events:
+//   'status' (status)  after every status reply
+//   'lost'   (Error)   the receiver stopped answering; this object is finished
+
+import { EventEmitter } from 'node:events';
+import * as P from './packets.js';
+import { localAddressFor, localAddresses } from './bus.js';
+
+export const MODELS = Object.freeze({
+  em3731: { id: 'em3731', name: 'EM 3731', receivers: 1, com: false },
+  em3732: { id: 'em3732', name: 'EM 3732', receivers: 2, com: false },
+  em3732com: { id: 'em3732com', name: 'EM 3732 COM', receivers: 2, com: true },
+});
+
+/** The product for a model name as the receiver advertises it ("EM3732", "EM3732Cmd", "EM3731-II"…). */
+export function modelFromAdvert(text) {
+  const t = String(text ?? '').toLowerCase().replace(/[\s-]/g, '');
+  if (t.startsWith('em3731')) return MODELS.em3731;
+  if (t.startsWith('em3732cmd') || t.startsWith('em3732com')) return MODELS.em3732com;
+  if (t.startsWith('em3732')) return MODELS.em3732;
+  return null;
+}
+
+const STATUS_EVERY_MS = 500;
+const FULL_EVERY_MS = 5000;
+const LOST_AFTER_TICKS = 13;
+const OPEN_TIMEOUT_MS = 3000;
+const REPLY_TIMEOUT_MS = 500;
+const REMOTE_TRIES = 6;
+const WRITE_CONFIRM_MS = 3000;
+
+export class Em373xError extends Error {}
+/** An error for a receiver that is gone or did not answer (as opposed to one that said no). */
+const gone = (message) => Object.assign(new Em373xError(message), { unavailable: true });
+
+/** 1–3 is a two-segment battery (1 = empty, the low-battery alarm), 4–9 a five-segment one (4 = empty). */
+export function batteryPercent(index) {
+  if (index >= 1 && index <= 3) return (index - 1) * 50;
+  if (index >= 4 && index <= 9) return (index - 4) * 20;
+  return null;
+}
+
+export class Em373xUnit extends EventEmitter {
+  constructor({ host, model, bus, myIp = null, timing = {} } = {}) {
+    super();
+    this.host = host;
+    this.model = model;
+    this.bus = bus;
+    this.myIp = myIp ?? localAddressFor(host);
+    this.timing = { statusEveryMs: STATUS_EVERY_MS, fullEveryMs: FULL_EVERY_MS, openTimeoutMs: OPEN_TIMEOUT_MS, replyTimeoutMs: REPLY_TIMEOUT_MS, writeConfirmMs: WRITE_CONFIRM_MS, ...timing };
+    this.rx = Array.from({ length: model.receivers }, () => ({ a1: {}, banks: null, st: {} }));
+    this.header = {};
+    this.mac = null;
+    this.missed = 0;
+    this.timers = [];
+    this.closed = false;
+    this.haveRemote = false;
+    this.onPacket = (p) => this.handle(p);
+  }
+
+  get channelCount() {
+    return this.model.receivers;
+  }
+
+  get warnings() {
+    return this.bus.warnings ?? [];
+  }
+
+  async open() {
+    await this.bus.acquire();
+    if (this.closed) throw new Em373xError('the session was closed'); // close() has already let the bus go
+    this.bus.on(`from:${this.host}`, this.onPacket);
+    try {
+      const first = this.rx.map((_, r) => this.waitFor('attrib1Reply', r, this.timing.openTimeoutMs).then(() => true, () => false));
+      await this.requestAll();
+      const answered = await Promise.all(first);
+      if (this.closed) throw new Em373xError('the session was closed');
+      if (!answered[0]) throw new Em373xError(`the receiver at ${this.host} did not answer`);
+      if (answered.includes(false)) throw new Em373xError(`only one receiver answered at ${this.host}: an EM 3731 has to be added as an EM 3731`);
+      // a moment for the status stream, which carries the tuning range, to start
+      if (!this.rx[0].st.lowerKhz) await this.waitFor('statusReply', 0, 1000).catch(() => {});
+      this.deviceInfo = await this.readDeviceInfo().catch(() => ({}));
+      if (this.closed) throw new Em373xError('the session was closed');
+    } catch (err) {
+      await this.close();
+      throw err instanceof Em373xError ? err : new Em373xError(`the receiver at ${this.host} did not answer (${err.message})`);
+    }
+    this.timers.push(setInterval(() => this.tick(), this.timing.statusEveryMs));
+    this.timers.push(setInterval(() => this.requestAll().catch(() => {}), this.timing.fullEveryMs));
+    for (const t of this.timers) t.unref?.();
+    return this.identity();
+  }
+
+  identity() {
+    const st = this.rx[0].st;
+    const band = st.lowerKhz && st.upperKhz ? P.bandOf(st.lowerKhz, st.upperKhz) : null;
+    const typeII = band?.typeII ?? false;
+    return {
+      model: `${this.model.name}${typeII ? '-II' : ''}`,
+      modelId: this.model.id,
+      firmware: '',
+      channelCount: this.model.receivers,
+      band: band?.name ?? null,
+      typeII,
+      mac: this.mac,
+    };
+  }
+
+  /** The receiver's own description, from the version command on its service channel. */
+  readDeviceInfo(timeoutMs = 3000) {
+    return new Promise((resolve) => {
+      const lines = [];
+      const on = (text) => {
+        for (const line of String(text).split(/\r?\n/)) {
+          const bare = line.replace(/^Em373x-i:\s*/i, '').trim();
+          if (bare === 'OK' || /Error:/i.test(bare)) return finish();
+          if (bare) lines.push(line);
+        }
+      };
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(t);
+        this.off('serviceLine', on);
+        resolve(P.parseVersionLines(lines));
+      };
+      const t = setTimeout(finish, timeoutMs);
+      this.on('serviceLine', on);
+      this.send(P.serviceCommand(P.VERSION_COMMAND)).catch(finish);
+    });
+  }
+
+  async requestAll() {
+    for (let r = 0; r < this.model.receivers; r++) {
+      await this.send(P.attrib1Request(r, this.myIp));
+      await this.send(P.attrib2Request(r, this.myIp));
+      await this.send(P.statusRequest(r));
+    }
+  }
+
+  send(buf) {
+    return this.bus.send(this.host, buf);
+  }
+
+  tick() {
+    if (this.closed) return;
+    this.missed += 1;
+    if (this.missed >= LOST_AFTER_TICKS) return this.lose(new Em373xError(`no status from ${this.host} for ${Math.round((this.missed * this.timing.statusEveryMs) / 1000)} s`));
+    for (let r = 0; r < this.model.receivers; r++) this.send(P.statusRequest(r)).catch(() => {});
+  }
+
+  handle({ kind, rx, buf }) {
+    if (this.closed) return;
+    if (kind === 'serviceOut') {
+      const line = P.parseServiceLine(buf);
+      if (line != null) this.emit('serviceLine', line);
+      return;
+    }
+    if (rx >= this.model.receivers) return;
+    const r = this.rx[rx];
+    let parsed = null;
+    if (kind === 'attrib1Reply') parsed = P.parseAttrib1(buf);
+    else if (kind === 'attrib2Reply') parsed = P.parseAttrib2(buf);
+    else if (kind === 'statusReply') parsed = P.parseStatus(buf);
+    else return;
+    if (!parsed) return;
+    if (parsed.header.mac) this.mac = parsed.header.mac;
+    if (parsed.header.remote != null) this.header.remote = parsed.header.remote;
+    if (parsed.header.remoteIp != null || parsed.header.remote === false) this.header.remoteIp = parsed.header.remoteIp;
+    // access given up, or taken by someone else, is no longer ours
+    if (this.haveRemote && (this.header.remote === false || this.remoteHolder)) this.haveRemote = false;
+    const { header, ...values } = parsed;
+    if (kind === 'attrib1Reply') Object.assign(r.a1, values);
+    else if (kind === 'attrib2Reply') r.banks = values.banks;
+    else {
+      Object.assign(r.st, values);
+      this.missed = 0;
+    }
+    this.emit(kind, rx);
+    if (kind === 'statusReply' || kind === 'attrib1Reply') this.emit('status', this.status);
+  }
+
+  // Waiters are created before the request that answers them is sent; if that
+  // send fails they are abandoned, so each is marked handled up front.
+  waitFor(kind, rx, ms) {
+    const p = this.waiter(kind, rx, ms);
+    p.catch(() => {});
+    return p;
+  }
+
+  waiter(kind, rx, ms) {
+    return new Promise((resolve, reject) => {
+      const on = (r) => {
+        if (r !== rx) return;
+        clearTimeout(t);
+        this.off(kind, on);
+        resolve();
+      };
+      const t = setTimeout(() => {
+        this.off(kind, on);
+        reject(gone(`no ${kind} from ${this.host} within ${ms} ms`));
+      }, ms);
+      this.on(kind, on);
+    });
+  }
+
+  /** Whether another computer holds remote access: its address, else null. */
+  get remoteHolder() {
+    if (!this.header.remote || !this.header.remoteIp) return null;
+    const ip = this.header.remoteIp;
+    return ip === this.myIp || ip === this.grantedAs || localAddresses().includes(ip) ? null : ip;
+  }
+
+  // -------------------------------------------------------------------------
+  // Normalized status
+  // -------------------------------------------------------------------------
+
+  get status() {
+    const ident = this.identity();
+    return {
+      device: {
+        model: ident.model,
+        band: ident.band,
+        typeII: ident.typeII,
+        mac: this.mac ? this.mac.match(/../g).join(':').toUpperCase() : '',
+        remoteHolder: this.remoteHolder,
+        info: this.deviceInfo ?? {},
+        lowerMhz: this.rx[0].st.lowerKhz ? this.rx[0].st.lowerKhz / 1000 : null,
+        upperMhz: this.rx[0].st.upperKhz ? this.rx[0].st.upperKhz / 1000 : null,
+      },
+      channels: this.rx.map((r, i) => this.channelStatus(r, i)),
+    };
+  }
+
+  channelStatus(r, i) {
+    const a = r.a1;
+    const s = r.st;
+    const bankLabel = a.bank === 0 ? 'U' : a.bank != null ? String(a.bank) : '';
+    const muted = s.mute != null && s.mute !== 0;
+    const tx = s.mute != null && !muted;
+    const alerts = [];
+    if (s.afPeak) alerts.push('AF Peak');
+    if (s.battery === 1) alerts.push('Low Battery');
+    if (muted) alerts.push('Muted');
+    return {
+      index: i,
+      name: a.name ?? '',
+      frequencyMhz: a.frequencyKhz ? a.frequencyKhz / 1000 : 0,
+      bank: a.bank,
+      channel: a.channel,
+      preset: bankLabel && a.channel ? `${bankLabel}.${String(a.channel).padStart(2, '0')}` : '',
+      rf: [s.rfA, s.rfB].map((v) => (v == null || v > P.RF_MAX_UV ? null : P.uvToDbm(v))),
+      rfUv: [s.rfA ?? null, s.rfB ?? null],
+      antenna: muted ? null : s.antenna === 1 ? 'A' : s.antenna === 0 ? 'B' : null,
+      af: s.af == null || muted ? null : P.afToDb(s.af > 150 ? 0 : s.af),
+      afPercent: s.af == null || s.af > 150 ? null : s.af,
+      afPeak: Boolean(s.afPeak),
+      mute: muted,
+      txOn: tx,
+      batteryPercent: tx ? batteryPercent(s.battery) : null,
+      batteryLow: s.battery === 1,
+      squelchUv: a.squelch == null ? null : P.squelchUv(a.squelch),
+      squelchRaw: a.squelch,
+      afOutDb: a.afOut == null ? null : a.afOut - 10,
+      display: P.DISPLAY_MODES[a.display] ?? '',
+      command: P.COMMAND_MODES[a.command] ?? '',
+      lock: a.lock == null ? '' : a.lock ? 'On' : 'Off',
+      booster: a.booster == null ? '' : a.booster ? 'On' : 'Off',
+      clock: P.CLOCKS[a.clock] ?? '',
+      commandStatus: this.model.com && s.cmdCom != null ? (s.cmdCom ? 'On' : 'Off') : '',
+      commandStatusAf: this.model.com && s.cmdAf != null ? (s.cmdAf ? 'On' : 'Off') : '',
+      alerts: alerts.join(', '),
+      lowerMhz: s.lowerKhz ? s.lowerKhz / 1000 : null,
+      upperMhz: s.upperKhz ? s.upperKhz / 1000 : null,
+      banks: r.banks,
+      userBank: a.userBank ?? null,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Writes
+  // -------------------------------------------------------------------------
+
+  /** Take remote access: granted once the receiver reports it held, and by us. */
+  async ensureRemote() {
+    const holder = this.remoteHolder;
+    if (holder) throw new Em373xError(`another computer (${holder}) has remote access to this receiver`);
+    if (this.haveRemote) return;
+    const free = !this.header.remote;
+    for (let i = 0; i < REMOTE_TRIES; i++) {
+      const granted = this.until('attrib1Reply', 0, () => this.header.remote === true, this.timing.replyTimeoutMs);
+      await this.send(P.remoteAccess(true, this.myIp));
+      try {
+        await granted;
+      } catch {
+        continue;
+      }
+      // the receiver names the holder its own way (it may see this computer at another address)
+      if (free && this.header.remoteIp) this.grantedAs = this.header.remoteIp;
+      if (this.remoteHolder) throw new Em373xError(`another computer (${this.remoteHolder}) has remote access to this receiver`);
+      this.haveRemote = true;
+      return;
+    }
+    throw gone(`the receiver at ${this.host} did not grant remote access`);
+  }
+
+  /** Change Attrib1 fields of receiver `rx` (0-based) and wait for the receiver to report them. */
+  async write(rx, fields) {
+    if (this.closed) throw gone('the receiver is offline; the change was not sent');
+    if ('frequency' in fields && !(fields.frequency > 0)) throw new Em373xError('that is not a frequency the receiver can tune');
+    await this.ensureRemote();
+    // a reply to the regular poll can arrive at any time, so only one that shows the new values confirms
+    const shows = () => Object.entries(fields).every(([k, v]) => {
+      const a = this.rx[rx].a1;
+      if (k === 'name') return a.name === P.decodeName(v);
+      if (k === 'frequency') return a.frequencyKhz === v;
+      if (k in P.A1 && !Buffer.isBuffer(v)) return a[k] === v;
+      return true;
+    });
+    const confirmed = this.until('attrib1Reply', rx, shows, this.timing.writeConfirmMs);
+    await this.send(P.attrib1Write(rx, fields));
+    await this.send(P.attrib1Request(rx, this.myIp));
+    await confirmed;
+    return this.status;
+  }
+
+  until(kind, rx, test, ms) {
+    const p = this.untilWaiter(kind, rx, test, ms);
+    p.catch(() => {});
+    return p;
+  }
+
+  untilWaiter(kind, rx, test, ms) {
+    return new Promise((resolve, reject) => {
+      const on = (r) => {
+        if (r !== rx || !test()) return;
+        clearTimeout(t);
+        this.off(kind, on);
+        resolve();
+      };
+      const t = setTimeout(() => {
+        this.off(kind, on);
+        reject(gone(`the receiver at ${this.host} did not take the change within ${ms} ms`));
+      }, ms);
+      this.on(kind, on);
+    });
+  }
+
+  /**
+   * Where a frequency already sits in the receiver's banks: the current bank
+   * first, then factory banks 1–6, then the user bank. Returns { bank, channel } or null.
+   */
+  findPreset(rx, khz) {
+    const r = this.rx[rx];
+    const banks = [r.a1.userBank ?? [], ...(r.banks ?? [])]; // index 0 = U, 1–6 = factory
+    const order = [r.a1.bank ?? 1, 1, 2, 3, 4, 5, 6, 0].filter((b, i, a) => a.indexOf(b) === i);
+    for (const bank of order) {
+      const list = banks[bank] ?? [];
+      for (let i = 0; i < list.length; i++) if (list[i] === khz && !P.isBlocked(r.a1, bank, i + 1)) return { bank, channel: i + 1 };
+    }
+    return null;
+  }
+
+  /**
+   * Tune a receiver. A frequency that is in a bank selects that bank and
+   * channel; any other is stored in the user bank, on the current channel when
+   * the user bank is selected, else on channel 1.
+   */
+  async setFrequency(rx, mhz) {
+    const r = this.rx[rx];
+    // a limit of 0 is one the receiver has not reported
+    const lo = r.st.lowerKhz || this.rx[0].st.lowerKhz || 470000;
+    const hi = r.st.upperKhz || this.rx[0].st.upperKhz || 960000;
+    let khz = Math.round((mhz * 1000) / P.STEP_KHZ) * P.STEP_KHZ;
+    khz = Math.min(hi, Math.max(lo, khz));
+    const preset = this.findPreset(rx, khz);
+    if (preset) return this.retuned(rx, await this.write(rx, { bank: preset.bank, channel: preset.channel }), khz);
+    const channel = r.a1.bank === 0 && r.a1.channel ? r.a1.channel : 1;
+    return this.write(rx, { bank: 0, channel, frequency: khz });
+  }
+
+  /** The frequency a bank and channel hold, in kHz, if known. */
+  presetFrequency(rx, bank, channel) {
+    const r = this.rx[rx];
+    const list = bank === 0 ? r.a1.userBank : r.banks?.[bank - 1];
+    return list?.[channel - 1] || null;
+  }
+
+  /** Choose a bank; the receiver keeps or picks a channel in it and retunes. */
+  async selectBank(rx, bank) {
+    await this.write(rx, { bank });
+    return this.retuned(rx, this.status, this.presetFrequency(rx, bank, this.rx[rx].a1.channel));
+  }
+
+  /** Choose a channel of the current bank; the receiver retunes to what it holds. */
+  async selectChannel(rx, channel) {
+    const bank = this.rx[rx].a1.bank ?? 1;
+    const list = bank === 0 ? this.rx[rx].a1.userBank : this.rx[rx].banks?.[bank - 1];
+    const label = bank === 0 ? 'U' : bank;
+    if (list && !(list[channel - 1] > 0)) throw new Em373xError(`bank ${label} has no channel ${channel}`);
+    if (P.isBlocked(this.rx[rx].a1, bank, channel)) throw new Em373xError(`channel ${channel} of bank ${label} is blocked`);
+    await this.write(rx, { channel });
+    return this.retuned(rx, this.status, this.presetFrequency(rx, bank, channel));
+  }
+
+  /**
+   * After a bank or channel change the receiver retunes a moment later: ask
+   * for its settings a few times until the frequency has moved (to `want`,
+   * when the bank tables say what to expect).
+   */
+  async retuned(rx, status, want) {
+    const before = this.rx[rx].a1.frequencyKhz;
+    const moved = () => (want ? this.rx[rx].a1.frequencyKhz === want : this.rx[rx].a1.frequencyKhz !== before);
+    for (let i = 0; i < 5 && !moved() && !this.closed; i++) {
+      const reply = this.until('attrib1Reply', rx, moved, 250);
+      await this.send(P.attrib1Request(rx, this.myIp)).catch(() => {});
+      await reply.catch(() => {});
+    }
+    return this.closed ? status : this.status;
+  }
+
+  async close() {
+    if (this.closed) return;
+    this.closed = true;
+    for (const t of this.timers) clearInterval(t);
+    this.timers = [];
+    // give back only what is still ours
+    if (this.haveRemote && !this.remoteHolder) await this.send(P.remoteAccess(false, this.myIp)).catch(() => {});
+    this.bus.off(`from:${this.host}`, this.onPacket);
+    this.bus.release();
+  }
+
+  lose(err) {
+    if (this.closed) return;
+    this.close();
+    this.emit('lost', err);
+  }
+}
+

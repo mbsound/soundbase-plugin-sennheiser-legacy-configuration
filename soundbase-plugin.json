@@ -1,0 +1,1334 @@
+{
+  "manifestVersion": 1,
+  "id": "sennheiser-legacy",
+  "name": "Sennheiser Legacy Configuration",
+  "version": "0.1.0",
+  "license": "MIT",
+  "platforms": [
+    "darwin-arm64",
+    "darwin-x64",
+    "win32-x64"
+  ],
+  "maintainers": [
+    {
+      "name": "Matt Bell",
+      "email": "matt@mbsound.org"
+    }
+  ],
+  "contract": {
+    "core": "1.5",
+    "modules": {
+      "ChannelMonitoring": "1.1",
+      "PropertyControl": "1.1"
+    }
+  },
+  "runtime": {
+    "type": "node",
+    "entrypoint": "main.js"
+  },
+  "deployment": [
+    "managed"
+  ],
+  "template": {
+    "name": "soundbase-plugin-template",
+    "version": "1.0.22"
+  },
+  "products": [
+    {
+      "deviceTypeId": "plugin:sennheiser-legacy/em3731",
+      "manufacturer": {
+        "id": "sennheiser",
+        "name": "Sennheiser"
+      },
+      "model": {
+        "id": "em3731",
+        "name": "EM 3731",
+        "displayName": "Sennheiser EM 3731"
+      },
+      "family": {
+        "id": "em373x",
+        "name": "3000 Series"
+      },
+      "capabilities": {
+        "meters": true,
+        "name": true,
+        "frequency": true,
+        "battery": true
+      },
+      "traits": {
+        "isReceiver": true,
+        "isRackDevice": true,
+        "channelCount": 1
+      },
+      "channelName": {
+        "maxLength": 6,
+        "uppercase": true,
+        "allowsSpaces": true,
+        "allowedChars": "^[<=>0-9 A-Z|+,/*;-]*$"
+      },
+      "layout": {
+        "meterStyle": "bar",
+        "channel": [
+          {
+            "type": "meter",
+            "bind": "meters.rf1",
+            "metric": "RF_LEVEL",
+            "label": "RF A"
+          },
+          {
+            "type": "meter",
+            "bind": "meters.rf2",
+            "metric": "RF_LEVEL",
+            "label": "RF B"
+          },
+          {
+            "type": "meter",
+            "bind": "meters.af",
+            "metric": "AUDIO_LEVEL",
+            "label": "AF"
+          },
+          {
+            "type": "value",
+            "bind": "frequency",
+            "format": "frequency",
+            "unit": "MHz"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.preset",
+            "label": "Bank.Channel",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.antenna",
+            "label": "Antenna",
+            "format": "text"
+          },
+          {
+            "type": "battery",
+            "bind": "battery"
+          },
+          {
+            "type": "text",
+            "text": "Battery",
+            "region": "footer"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.alerts",
+            "label": "Alerts",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.squelch",
+            "label": "Squelch",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.afOut",
+            "label": "AF Output",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.display",
+            "label": "Display",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.clock",
+            "label": "Word Clock",
+            "format": "text",
+            "region": "detail"
+          }
+        ],
+        "device": [
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.model",
+            "label": "Model",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.ipAddress",
+            "label": "IP Address",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.band",
+            "label": "Frequency Range",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.macAddress",
+            "label": "MAC Address",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.remoteAccess",
+            "label": "Remote Access",
+            "format": "text"
+          },
+          {
+            "type": "indicator",
+            "bind": "connection.connected",
+            "label": "Link",
+            "tone": "success"
+          }
+        ]
+      }
+    },
+    {
+      "deviceTypeId": "plugin:sennheiser-legacy/em3732",
+      "manufacturer": {
+        "id": "sennheiser",
+        "name": "Sennheiser"
+      },
+      "model": {
+        "id": "em3732",
+        "name": "EM 3732",
+        "displayName": "Sennheiser EM 3732"
+      },
+      "family": {
+        "id": "em373x",
+        "name": "3000 Series"
+      },
+      "capabilities": {
+        "meters": true,
+        "name": true,
+        "frequency": true,
+        "battery": true
+      },
+      "traits": {
+        "isReceiver": true,
+        "isRackDevice": true,
+        "channelCount": 2
+      },
+      "channelName": {
+        "maxLength": 6,
+        "uppercase": true,
+        "allowsSpaces": true,
+        "allowedChars": "^[<=>0-9 A-Z|+,/*;-]*$"
+      },
+      "layout": {
+        "meterStyle": "bar",
+        "channel": [
+          {
+            "type": "meter",
+            "bind": "meters.rf1",
+            "metric": "RF_LEVEL",
+            "label": "RF A"
+          },
+          {
+            "type": "meter",
+            "bind": "meters.rf2",
+            "metric": "RF_LEVEL",
+            "label": "RF B"
+          },
+          {
+            "type": "meter",
+            "bind": "meters.af",
+            "metric": "AUDIO_LEVEL",
+            "label": "AF"
+          },
+          {
+            "type": "value",
+            "bind": "frequency",
+            "format": "frequency",
+            "unit": "MHz"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.preset",
+            "label": "Bank.Channel",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.antenna",
+            "label": "Antenna",
+            "format": "text"
+          },
+          {
+            "type": "battery",
+            "bind": "battery"
+          },
+          {
+            "type": "text",
+            "text": "Battery",
+            "region": "footer"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.alerts",
+            "label": "Alerts",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.squelch",
+            "label": "Squelch",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.afOut",
+            "label": "AF Output",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.display",
+            "label": "Display",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.clock",
+            "label": "Word Clock",
+            "format": "text",
+            "region": "detail"
+          }
+        ],
+        "device": [
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.model",
+            "label": "Model",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.ipAddress",
+            "label": "IP Address",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.band",
+            "label": "Frequency Range",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.macAddress",
+            "label": "MAC Address",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.remoteAccess",
+            "label": "Remote Access",
+            "format": "text"
+          },
+          {
+            "type": "indicator",
+            "bind": "connection.connected",
+            "label": "Link",
+            "tone": "success"
+          }
+        ]
+      }
+    },
+    {
+      "deviceTypeId": "plugin:sennheiser-legacy/em3732com",
+      "manufacturer": {
+        "id": "sennheiser",
+        "name": "Sennheiser"
+      },
+      "model": {
+        "id": "em3732com",
+        "name": "EM 3732 COM",
+        "displayName": "Sennheiser EM 3732 COM"
+      },
+      "family": {
+        "id": "em373x",
+        "name": "3000 Series"
+      },
+      "capabilities": {
+        "meters": true,
+        "name": true,
+        "frequency": true,
+        "battery": true
+      },
+      "traits": {
+        "isReceiver": true,
+        "isRackDevice": true,
+        "channelCount": 2
+      },
+      "channelName": {
+        "maxLength": 6,
+        "uppercase": true,
+        "allowsSpaces": true,
+        "allowedChars": "^[<=>0-9 A-Z|+,/*;-]*$"
+      },
+      "layout": {
+        "meterStyle": "bar",
+        "channel": [
+          {
+            "type": "meter",
+            "bind": "meters.rf1",
+            "metric": "RF_LEVEL",
+            "label": "RF A"
+          },
+          {
+            "type": "meter",
+            "bind": "meters.rf2",
+            "metric": "RF_LEVEL",
+            "label": "RF B"
+          },
+          {
+            "type": "meter",
+            "bind": "meters.af",
+            "metric": "AUDIO_LEVEL",
+            "label": "AF"
+          },
+          {
+            "type": "value",
+            "bind": "frequency",
+            "format": "frequency",
+            "unit": "MHz"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.preset",
+            "label": "Bank.Channel",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.antenna",
+            "label": "Antenna",
+            "format": "text"
+          },
+          {
+            "type": "battery",
+            "bind": "battery"
+          },
+          {
+            "type": "text",
+            "text": "Battery",
+            "region": "footer"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.alerts",
+            "label": "Alerts",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.squelch",
+            "label": "Squelch",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.afOut",
+            "label": "AF Output",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.display",
+            "label": "Display",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.commandMode",
+            "label": "Command Mode",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.clock",
+            "label": "Word Clock",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.commandStatus",
+            "label": "Command Status COM",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.commandStatusAf",
+            "label": "Command Status AF",
+            "format": "text",
+            "region": "detail"
+          }
+        ],
+        "device": [
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.model",
+            "label": "Model",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.ipAddress",
+            "label": "IP Address",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.band",
+            "label": "Frequency Range",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.macAddress",
+            "label": "MAC Address",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.remoteAccess",
+            "label": "Remote Access",
+            "format": "text"
+          },
+          {
+            "type": "indicator",
+            "bind": "connection.connected",
+            "label": "Link",
+            "tone": "success"
+          }
+        ]
+      }
+    },
+    {
+      "deviceTypeId": "plugin:sennheiser-legacy/em9046",
+      "manufacturer": {
+        "id": "sennheiser",
+        "name": "Sennheiser"
+      },
+      "model": {
+        "id": "em9046",
+        "name": "EM 9046",
+        "displayName": "Sennheiser EM 9046"
+      },
+      "family": {
+        "id": "digital9000",
+        "name": "Digital 9000"
+      },
+      "capabilities": {
+        "meters": true,
+        "name": true,
+        "frequency": true,
+        "battery": true
+      },
+      "traits": {
+        "isReceiver": true,
+        "isRackDevice": true,
+        "channelCount": 8
+      },
+      "channelName": {
+        "maxLength": 8,
+        "uppercase": true,
+        "allowsSpaces": true,
+        "allowedChars": "^[A-Z0-9+,|/*;<=># -]*$"
+      },
+      "layout": {
+        "meterStyle": "bar",
+        "channel": [
+          {
+            "type": "meter",
+            "bind": "meters.rf1",
+            "metric": "RF_LEVEL",
+            "label": "RF A"
+          },
+          {
+            "type": "meter",
+            "bind": "meters.rf2",
+            "metric": "RF_LEVEL",
+            "label": "RF B"
+          },
+          {
+            "type": "meter",
+            "bind": "meters.af",
+            "metric": "AUDIO_LEVEL",
+            "label": "AF"
+          },
+          {
+            "type": "meter",
+            "bind": "meters.lqi",
+            "metric": "QUALITY",
+            "label": "Q"
+          },
+          {
+            "type": "value",
+            "bind": "frequency",
+            "format": "frequency",
+            "unit": "MHz"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.preset",
+            "label": "Preset",
+            "format": "text"
+          },
+          {
+            "type": "battery",
+            "bind": "battery"
+          },
+          {
+            "type": "text",
+            "text": "Battery",
+            "region": "footer"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.alerts",
+            "label": "Alerts",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.batteryLifetime",
+            "label": "Battery Time",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.rfModeActive",
+            "label": "RF Mode",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.encryptionActive",
+            "label": "Encryption",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.state",
+            "label": "Channel State",
+            "format": "text",
+            "region": "detail"
+          }
+        ],
+        "device": [
+          {
+            "type": "value",
+            "bind": "deviceName",
+            "label": "Receiver"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.model",
+            "label": "Model",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.ipAddress",
+            "label": "IP Address",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.firmware",
+            "label": "Software Version",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.wordClock",
+            "label": "Word Clock",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.frequencyRange",
+            "label": "Frequency Range",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.operatingHours",
+            "label": "Operating Hours",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.remoteAccess",
+            "label": "Remote Access",
+            "format": "text"
+          },
+          {
+            "type": "indicator",
+            "bind": "connection.connected",
+            "label": "Link",
+            "tone": "success"
+          }
+        ]
+      }
+    },
+    {
+      "deviceTypeId": "plugin:sennheiser-legacy/net1",
+      "manufacturer": {
+        "id": "sennheiser",
+        "name": "Sennheiser"
+      },
+      "model": {
+        "id": "net1",
+        "name": "NET 1",
+        "displayName": "Sennheiser NET 1"
+      },
+      "family": {
+        "id": "net1",
+        "name": "NET 1"
+      },
+      "capabilities": {
+        "meters": true,
+        "name": true,
+        "frequency": true,
+        "battery": true
+      },
+      "traits": {
+        "isReceiver": true,
+        "isRackDevice": true,
+        "channelCount": 10
+      },
+      "channelName": {
+        "maxLength": 10,
+        "uppercase": false,
+        "allowsSpaces": true,
+        "allowedChars": "^[\\x20-\\x7E]*$"
+      },
+      "layout": {
+        "meterStyle": "bar",
+        "channel": [
+          {
+            "type": "meter",
+            "bind": "meters.rf1",
+            "metric": "RF_LEVEL",
+            "label": "RF A"
+          },
+          {
+            "type": "meter",
+            "bind": "meters.rf2",
+            "metric": "RF_LEVEL",
+            "label": "RF B"
+          },
+          {
+            "type": "meter",
+            "bind": "meters.af",
+            "metric": "AUDIO_LEVEL",
+            "label": "AF"
+          },
+          {
+            "type": "value",
+            "bind": "frequency",
+            "format": "frequency",
+            "unit": "MHz"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.receiver",
+            "label": "Receiver",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.preset",
+            "label": "Preset",
+            "format": "text"
+          },
+          {
+            "type": "battery",
+            "bind": "battery"
+          },
+          {
+            "type": "text",
+            "text": "Battery",
+            "region": "footer"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.alerts",
+            "label": "Alerts",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.portTuningRange",
+            "label": "Tuning Range",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.txType",
+            "label": "Transmitter",
+            "format": "text",
+            "region": "detail"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.txName",
+            "label": "Transmitter Name",
+            "format": "text",
+            "region": "detail"
+          }
+        ],
+        "device": [
+          {
+            "type": "value",
+            "bind": "deviceName",
+            "label": "NET 1 Name"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.model",
+            "label": "Model",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.ipAddress",
+            "label": "IP Address",
+            "format": "text"
+          },
+          {
+            "type": "value",
+            "bind": "x.sennheiser-legacy.remote",
+            "label": "Remote Access",
+            "format": "text"
+          },
+          {
+            "type": "indicator",
+            "bind": "connection.connected",
+            "label": "Link",
+            "tone": "success"
+          }
+        ]
+      }
+    }
+  ],
+  "deviceConfigFields": [
+    {
+      "id": "host",
+      "type": "textinput",
+      "label": "IP Address",
+      "required": true,
+      "manualOnly": true,
+      "help": "The receiver's (or NET 1's) IPv4 address. Only needed when adding one by hand; found units supply their own."
+    }
+  ],
+  "pluginConfigFields": [
+    {
+      "id": "discover",
+      "type": "checkbox",
+      "label": "Find Receivers Automatically",
+      "default": true,
+      "help": "Looks for EM 3731/3732 and EM 9046 receivers by Bonjour, and listens for NET 1 units, each time the device picker is open."
+    },
+    {
+      "id": "simulate",
+      "type": "checkbox",
+      "label": "Simulate Receivers",
+      "default": false,
+      "help": "Adds one simulated EM 3731, EM 3732, EM 3732 COM, EM 9046 and NET 1 to the device picker, for trying the plugin with no hardware."
+    }
+  ],
+  "stateKeys": [
+    "deviceName",
+    "connection",
+    "deviceProperties",
+    "channelName",
+    "frequency",
+    "meters",
+    "battery",
+    "channelStatus",
+    {
+      "key": "x.sennheiser-legacy.afOut",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.afSource",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.alerts",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.antenna",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.band",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.bank",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.batteryLifetime",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.booster",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.cascade",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.channel",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.clock",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.cmdmode",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.commandMode",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.commandStatus",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.commandStatusAf",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.commandSwitch",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.dateTime",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.deviceInfo",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.display",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.diversity",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.ekDisplay",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.ekEqualizer",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.ekFocus",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.ekLimiter",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.ekLock",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.ekPilot",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.ekSquelch",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.em3532Channel",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.encryption",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.encryptionActive",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.firmware",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.frequencyRange",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.g2AfOut",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.g2Display",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.g2Equalizer",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.g2Squelch",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.gateway",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.handheldEmulation",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.handheldGain",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.handheldLock",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.handheldLowcut",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.handheldRfMode",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.handheldView",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.ipAddress",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.lan1",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.lan2",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.leftTuner",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.lock",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.macAddress",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.model",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.networkSettings",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.operatingHours",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.otherInfo",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.pilot",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.portTuningRange",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.preset",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.presetNumber",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.receiver",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.receiverRemote",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.remote",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.remoteAccess",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.rfModeActive",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.rightTuner",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.slot1Card",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.slot1multicore",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.slot1xlr1",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.slot1xlr2",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.slot1xlr3",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.slot1xlr4",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.slot1xlr5",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.slot1xlr6",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.slot1xlr7",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.slot1xlr8",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.slot2Card",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.squelch",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.srDisplay",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.srMode",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.srSensitivity",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.standby",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.state",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.subnetMask",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.tuningRange",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.txDisplay",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.txEqualizer",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.txLock",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.txName",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.txPilot",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.txRfPower",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.txSensitivity",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.txType",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.unitNumber",
+      "scope": "device",
+      "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.wordClock",
+      "scope": "device",
+      "op": "replace"
+    }
+  ],
+  "repository": "https://github.com/mbsound/soundbase-plugin-sennheiser-legacy-configuration"
+}
