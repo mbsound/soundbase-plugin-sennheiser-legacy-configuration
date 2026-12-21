@@ -205,6 +205,72 @@ export function reportStatus(onState, status, settings, family) {
 // The monitoring adapter
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// One session per device
+// ---------------------------------------------------------------------------
+//
+// A receiver that is also a scanner has two adapters, one for monitoring and
+// one for the spectrum plot. Both use one session: a receiver takes one
+// controller's remote access, and some take one connection.
+
+const sessions = new Map(); // device id -> { promise, unit, users }
+
+/** Open (or join) the device's session; resolves the open unit, its identity as `unit.openedAs`. */
+async function acquireSession(device, pluginConfig, family, model) {
+  let s = sessions.get(device.id);
+  if (!s) {
+    s = { users: 0, unit: null };
+    s.promise = (async () => {
+      let sim = null;
+      if (String(device.id).startsWith('sim:')) {
+        if (pluginConfig?.simulate === true || simulators.size) await ensureSimulators();
+        sim = simulators.get(model.id);
+        if (!sim) throw new Error('the simulated receiver is not running; turn on "Simulate Receivers" in the plugin settings');
+      }
+      const host = sim ? '127.0.0.1' : resolveHost(device);
+      const u = family.createUnit({ host, modelId: model.id, sim, device });
+      u.sessionHost = host;
+      u.sim = sim;
+      try {
+        u.openedAs = await u.open();
+      } catch (err) {
+        logOnce(`open:${device.id}:${err.message}`, 'warn', `${model.name} at ${host}: could not connect (${err.message})`);
+        throw err;
+      }
+      logOnce(`opened:${device.id}:${JSON.stringify(u.openedAs)}`, 'info', `${model.name} at ${host}: connected, reports ${JSON.stringify(u.openedAs)}`);
+      // a lost session is not handed out again: the next user opens a new one
+      u.once('lost', () => {
+        if (sessions.get(device.id) === s) sessions.delete(device.id);
+      });
+      return u;
+    })().then(
+      (u) => (s.unit = u),
+      (err) => {
+        if (sessions.get(device.id) === s) sessions.delete(device.id);
+        throw err;
+      },
+    );
+    sessions.set(device.id, s);
+  }
+  s.users += 1;
+  try {
+    return await s.promise;
+  } catch (err) {
+    s.users -= 1;
+    throw err;
+  }
+}
+
+/** Leave the device's session; the last to leave closes it. */
+async function releaseSession(device, unit) {
+  const s = sessions.get(device.id);
+  if (!s || s.unit !== unit) return; // lost and closed already, or replaced since
+  s.users -= 1;
+  if (s.users > 0) return;
+  sessions.delete(device.id);
+  await unit.close().catch(() => {});
+}
+
 export function createMonitoringAdapter(device, pluginConfig = {}) {
   const { family, model } = modelOf(device);
   let unit = null;
@@ -258,7 +324,7 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
       clearTimeout(warningTimer);
       const u = unit;
       unit = null;
-      await u?.close();
+      if (u) await releaseSession(device, u);
     },
 
     setProperty(command) {
@@ -321,14 +387,12 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
   }
 
   async function connect() {
-    let sim = null;
-    if (isSim) {
-      if (pluginConfig?.simulate === true || simulators.size) await ensureSimulators();
-      sim = simulators.get(model.id);
-      if (!sim) throw new Error('the simulated receiver is not running; turn on "Simulate Receivers" in the plugin settings');
+    const u = await acquireSession(device, pluginConfig, family, model);
+    const host = u.sessionHost;
+    if (closed) {
+      await releaseSession(device, u);
+      throw new Error('the device was removed while it was connecting');
     }
-    const host = sim ? '127.0.0.1' : resolveHost(device);
-    const u = family.createUnit({ host, modelId: model.id, sim, device });
     u.on('status', (s) => {
       if (unit === u) report(s);
     });
@@ -338,20 +402,8 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
     u.on('lost', (err) => {
       if (unit === u) onLost(err, host);
     });
-    let id;
     try {
-      id = await u.open();
-    } catch (err) {
-      logOnce(`open:${device?.id}:${err.message}`, 'warn', `${model.name} at ${host}: could not connect (${err.message})`);
-      throw err;
-    }
-    logOnce(`opened:${device?.id}:${JSON.stringify(id)}`, 'info', `${model.name} at ${host}: connected, reports ${JSON.stringify(id)}`);
-    if (closed) {
-      await u.close();
-      throw new Error('the device was removed while it was connecting');
-    }
-    try {
-      identity = id;
+      identity = u.openedAs;
       settings = family.buildSettings(u);
       unit = u;
       attempt = 0;
@@ -361,13 +413,13 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
       emit('connection', { connected: true });
       emit('deviceProperties', { model: identity.model, firmwareVersion: identity.firmware ?? '' });
       emit(X('model'), identity.model);
-      if (!settings.some((x) => x.key === X('ipAddress'))) emit(X('ipAddress'), sim ? simAddress(model.id) : host);
+      if (!settings.some((x) => x.key === X('ipAddress'))) emit(X('ipAddress'), u.sim ? simAddress(model.id) : host);
       reportStatus(emit, u.status, settings, family);
       warn((u.warnings ?? []).map((message, i) => ({ id: `w${i}`, severity: 'warning', message })));
     } catch (err) {
       // a session that cannot be brought into use is not left running
       if (unit === u) unit = null;
-      await u.close().catch(() => {});
+      await releaseSession(device, u);
       throw err;
     }
   }
@@ -399,6 +451,194 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
       }
     }, wait);
     reconnectTimer.unref?.();
+  }
+
+  return adapter;
+}
+
+// ---------------------------------------------------------------------------
+// The spectrum adapter: a receiver used as a scanner
+// ---------------------------------------------------------------------------
+
+const STEP_HZ = 25_000;
+
+/**
+ * A sweep's levels as one trace from start to stop in 25 kHz steps. Points the
+ * receiver did not deliver are drawn straight between their neighbours (at an
+ * edge, level with the nearest point), so a sweep is never drawn partial.
+ */
+export function toTrace(levels, startKhz, stopKhz) {
+  const count = Math.round((stopKhz - startKhz) / 25) + 1;
+  const trace = new Array(count);
+  const known = [];
+  for (let i = 0; i < count; i++) {
+    const v = levels.get(startKhz + 25 * i);
+    if (Number.isFinite(v)) {
+      trace[i] = v;
+      known.push(i);
+    }
+  }
+  if (!known.length) return null;
+  for (let i = 0; i < count; i++) {
+    if (trace[i] !== undefined) continue;
+    const before = known.findLast((k) => k < i);
+    const after = known.find((k) => k > i);
+    if (before === undefined) trace[i] = trace[after];
+    else if (after === undefined) trace[i] = trace[before];
+    else trace[i] = trace[before] + ((trace[after] - trace[before]) * (i - before)) / (after - before);
+  }
+  return trace.map((v) => Math.round(v * 10) / 10);
+}
+
+export function createSpectrumAnalyzerAdapter(device, pluginConfig = {}) {
+  const { family, model } = modelOf(device);
+  let unit = null;
+  let scanner = null;
+  let controls = {};
+  let range = null; // { startKhz, stopKhz }
+  let sweeping = false;
+  let running = null;
+  let lastSweepMs = null;
+  let closed = false;
+  // a simulated device keeps the simulators running while it is open
+  let counted = false;
+  const uncount = () => {
+    if (counted) simUsers = Math.max(0, simUsers - 1);
+    counted = false;
+  };
+
+  const warn = (list) => {
+    if (!closed) adapter.onWarnings?.(list);
+  };
+
+  const adapter = {
+    onFatal: null,
+    onWarnings: null,
+
+    async open() {
+      closed = false;
+      if (!family.scanner) throw new Error(`the ${model.name} cannot be used as a scanner`);
+      if (String(device?.id ?? '').startsWith('sim:') && !counted) {
+        counted = true;
+        simUsers += 1;
+      }
+      let u;
+      try {
+        u = await acquireSession(device, pluginConfig, family, model);
+      } catch (err) {
+        uncount();
+        throw err;
+      }
+      if (closed) {
+        await releaseSession(device, u);
+        throw new Error('the device was removed while it was connecting');
+      }
+      unit = u;
+      scanner = family.scanner(u);
+      u.once('lost', (err) => {
+        if (unit === u && !closed) {
+          unit = null;
+          adapter.onFatal?.(new Error(`the receiver at ${u.sessionHost} stopped answering (${err?.message ?? err})`));
+        }
+      });
+      const list = scanner.controls();
+      controls = Object.fromEntries(list.map((c) => [c.id, c.default]));
+      const r = scanner.range(controls);
+      if (!(r.lowerKhz > 0 && r.upperKhz > r.lowerKhz)) {
+        await adapter.close();
+        throw new Error('the receiver has not reported the range it can scan');
+      }
+      return {
+        capabilities: { minFrequencyHz: r.lowerKhz * 1000, maxFrequencyHz: r.upperKhz * 1000, minStepHz: STEP_HZ, maxStepHz: STEP_HZ, controls: list },
+        identity: { model: u.openedAs?.model ?? model.name, firmware: u.openedAs?.firmware ?? '' },
+      };
+    },
+
+    /** Clamped to the receiver's range on its 25 kHz grid; the point count follows from that. */
+    async applyConfig(cfg = {}) {
+      if (!scanner) throw new Error('the receiver is not connected');
+      for (const c of scanner.controls()) {
+        const v = cfg.controls?.[c.id];
+        if (v != null && c.choices?.some((x) => x.id === String(v))) controls[c.id] = String(v);
+      }
+      const r = scanner.range(controls);
+      const snap = (hz, fallbackKhz) => {
+        const khz = Number.isFinite(hz) ? Math.round(hz / STEP_HZ) * 25 : fallbackKhz;
+        return Math.min(r.upperKhz, Math.max(r.lowerKhz, khz));
+      };
+      let startKhz = snap(cfg.startHz, range?.startKhz ?? r.lowerKhz);
+      let stopKhz = snap(cfg.stopHz, range?.stopKhz ?? r.upperKhz);
+      if (stopKhz <= startKhz) {
+        if (startKhz + 25 <= r.upperKhz) stopKhz = startKhz + 25;
+        else startKhz = stopKhz - 25;
+      }
+      range = { startKhz, stopKhz };
+      const pointCount = (stopKhz - startKhz) / 25 + 1;
+      warn(scanner.warnings(controls));
+      return {
+        startHz: startKhz * 1000,
+        stopHz: stopKhz * 1000,
+        pointCount,
+        controls: { ...controls },
+        // until a sweep has been timed, the longest the receiver's own timeouts allow
+        resolved: { sweepTimeMs: lastSweepMs ?? scanner.longestSweepMs(pointCount) },
+      };
+    },
+
+    async startSweep(onTrace) {
+      if (sweeping) return;
+      if (!scanner) throw new Error('the receiver is not connected');
+      if (!range) await adapter.applyConfig({});
+      sweeping = true;
+      running = sweepLoop(onTrace);
+    },
+
+    async stopSweep() {
+      sweeping = false;
+      await running?.catch(() => {});
+      running = null;
+    },
+
+    async close() {
+      closed = true;
+      uncount();
+      await adapter.stopSweep();
+      const u = unit;
+      unit = null;
+      scanner = null;
+      if (u) await releaseSession(device, u);
+    },
+  };
+
+  async function sweepLoop(onTrace) {
+    let begun = null; // the controls the scanner was readied with
+    try {
+      while (sweeping && scanner) {
+        const want = { ...range };
+        const key = JSON.stringify(controls);
+        if (begun?.key !== key) {
+          if (begun) await scanner.end(begun.controls);
+          begun = { key, controls: { ...controls } };
+          await scanner.begin(begun.controls);
+        }
+        const t0 = Date.now();
+        const result = await scanner.sweep(want.startKhz, want.stopKhz, begun.controls, () => !sweeping || closed);
+        if (!sweeping || closed) break;
+        // a sweep of a range that has changed meanwhile is not drawn
+        if (range.startKhz !== want.startKhz || range.stopKhz !== want.stopKhz) continue;
+        const trace = toTrace(result.levels, want.startKhz, want.stopKhz);
+        if (!trace) throw new Error('the receiver sent no scan data');
+        lastSweepMs = Date.now() - t0;
+        const list = scanner.warnings(begun.controls);
+        if (result.filled) list.push({ id: 'filled', severity: 'info', message: `${result.filled} of ${trace.length} points did not arrive in the last sweep and are drawn between their neighbours.` });
+        warn(list);
+        onTrace(trace);
+      }
+    } catch (err) {
+      if (sweeping && !closed) adapter.onFatal?.(err);
+    } finally {
+      if (begun) await scanner?.end(begun.controls).catch(() => {});
+    }
   }
 
   return adapter;

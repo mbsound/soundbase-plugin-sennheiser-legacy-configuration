@@ -50,6 +50,24 @@ EM 3532 accepts a name but does not report it back, so the plugin remembers
 the names it sets (per NET 1 and port, on this computer) and shows them again
 after a restart; a name set elsewhere is not seen. The NET 1's IP settings are changed on its own web page.
 
+## Scanning
+
+The EM 3731, EM 3732 (and COM, -II) and EM 9046 can also be used as a scanner
+for SoundBase's live spectrum plot, in 25 kHz steps across the receiver's
+tuning range (the EM 9046: its booster's active range).
+
+- **EM 3731 / 3732:** pick the scanning receiver in the scan settings. It
+  retunes while it sweeps, so it can't carry a mic meanwhile; when scanning
+  stops it is set back to the bank, channel and frequency it was on. Levels
+  arrive in µV and are shown as dBm (dBµV − 107).
+- **EM 9046:** pick the scanning channel. That channel is taken off air for
+  each sweep and given back its state after. Levels arrive in dBm.
+- Points a sweep did not deliver are drawn between their neighbours, and the
+  scan view says how many there were.
+
+How fast a sweep runs depends on the receiver; until one has been timed,
+SoundBase is told the longest the receiver itself allows.
+
 ## Install
 
 Needs SoundBase Desktop 2.29 or later. Download the release zip and unpack it
@@ -65,7 +83,8 @@ be added by IP.
 A device that has connected once is reconnected by itself after an outage; one
 whose first connection fails stays failed until it is added again.
 
-Only one controller should change a receiver at a time. Other control
+Only one controller should change a receiver at a time. Monitoring and
+scanning the same receiver share one connection to it. Other control
 software may hold the receiver's remote access; while it does, changes
 from SoundBase are refused with a message naming the computer that holds it.
 

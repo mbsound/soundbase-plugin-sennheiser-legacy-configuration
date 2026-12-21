@@ -26,6 +26,9 @@ export function modelFromAdvert(text) {
 }
 
 const STATUS_EVERY_MS = 500;
+/** How long a receiver may take over one sweep, and to answer a scan request. */
+export const SCAN_TIMEOUT_MS = 400_000;
+const SCAN_ANSWER_MS = 8000;
 const FULL_EVERY_MS = 5000;
 const LOST_AFTER_TICKS = 13;
 const OPEN_TIMEOUT_MS = 3000;
@@ -167,6 +170,16 @@ export class Em373xUnit extends EventEmitter {
       return;
     }
     if (rx >= this.model.receivers) return;
+    if (kind === 'scanStatus') {
+      const st = P.parseScanStatus(buf);
+      if (st) this.emit('scanStatus', rx, st);
+      return;
+    }
+    if (kind === 'scanResult') {
+      const { points } = P.parseScanResult(buf);
+      if (points) this.emit('scanResult', rx, points);
+      return;
+    }
     const r = this.rx[rx];
     let parsed = null;
     if (kind === 'attrib1Reply') parsed = P.parseAttrib1(buf);
@@ -431,6 +444,105 @@ export class Em373xUnit extends EventEmitter {
     return this.closed ? status : this.status;
   }
 
+  // -------------------------------------------------------------------------
+  // Fast scan
+  // -------------------------------------------------------------------------
+
+  /** The range receiver `rx` can scan, in kHz: its own tuning range. */
+  scanRange(rx) {
+    const st = this.rx[rx]?.st ?? {};
+    return { lowerKhz: st.lowerKhz || this.rx[0].st.lowerKhz || 0, upperKhz: st.upperKhz || this.rx[0].st.upperKhz || 0 };
+  }
+
+  /**
+   * Sweep receiver `rx` (0-based) from `startKhz` to `stopKhz` in 25 kHz steps.
+   * Resolves { levels: Map(kHz → µV), filled } once the receiver has sent the
+   * point at the stop frequency; blocks it did not send are asked for again,
+   * and any still missing are left out of `levels` (`filled` counts them).
+   * The receiver retunes while it scans, so it is not usable meanwhile.
+   */
+  async scan(rx, startKhz, stopKhz, { cancelled = () => false, timeoutMs = SCAN_TIMEOUT_MS } = {}) {
+    if (this.closed) throw gone('the receiver is offline; the scan was not started');
+    await this.ensureRemote();
+    const levels = new Map();
+    let ended = false;
+    const onResult = (r, points) => {
+      if (r !== rx || ended) return;
+      const last = points[points.length - 1];
+      // a block is kept only whole (100 points) or when it ends the sweep
+      if (points.length !== 100 && !(last && last.khz === stopKhz)) return;
+      for (const p of points) if (p.khz >= startKhz && p.khz <= stopKhz) levels.set(p.khz, p.uv);
+    };
+    this.on('scanResult', onResult);
+    try {
+      // the receiver echoes the range it took on; a state of 0 is a refusal
+      const accepted = this.untilEvent('scanStatus', (r, st) => r === rx && (st.startKhz === startKhz || st.stopKhz === stopKhz), SCAN_ANSWER_MS, 'the scan request');
+      await this.send(P.scanControl(rx, startKhz, stopKhz, true));
+      const [, st] = await accepted;
+      if (st.running === false) throw new Em373xError(`receiver ${rx + 1} at ${this.host} refused the scan`);
+      // done when the point at the stop arrives, an empty block arrives, or the receiver reports the scan stopped
+      await new Promise((resolve, reject) => {
+        const finish = (fn) => {
+          clearTimeout(timer);
+          clearInterval(poll);
+          this.off('scanResult', onEnd);
+          this.off('scanStatus', onStop);
+          fn();
+        };
+        const onEnd = (r, points) => {
+          if (r === rx && (points.length === 0 || points[points.length - 1]?.khz === stopKhz)) finish(resolve);
+        };
+        const onStop = (r, s) => {
+          if (r === rx && s.running === false) finish(resolve);
+        };
+        const poll = setInterval(() => {
+          if (cancelled() || this.closed) finish(resolve);
+        }, 100);
+        const timer = setTimeout(() => finish(() => reject(gone(`receiver ${rx + 1} at ${this.host} did not finish its scan within ${Math.round(timeoutMs / 1000)} s`))), timeoutMs);
+        this.on('scanResult', onEnd);
+        this.on('scanStatus', onStop);
+      });
+      ended = cancelled() || this.closed;
+      // blocks that did not arrive are asked for twice, half a second apart
+      for (let round = 0; round < 2 && !ended; round++) {
+        const gaps = scanGaps(levels, startKhz, stopKhz);
+        if (!gaps.length) break;
+        for (const g of gaps) await this.send(P.scanReRequest(rx, g, this.myIp)).catch(() => {});
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      const expected = (stopKhz - startKhz) / P.STEP_KHZ + 1;
+      return { levels, filled: Math.max(0, expected - levels.size) };
+    } finally {
+      ended = true;
+      this.off('scanResult', onResult);
+    }
+  }
+
+  /** Tell receiver `rx` to stop scanning. */
+  async stopScan(rx) {
+    if (this.closed) return;
+    await this.send(P.scanControl(rx, 0, 0, false)).catch(() => {});
+  }
+
+  /** The next `kind` event whose arguments pass `test`, as an array of them. */
+  untilEvent(kind, test, ms, what) {
+    const p = new Promise((resolve, reject) => {
+      const on = (...args) => {
+        if (!test(...args)) return;
+        clearTimeout(t);
+        this.off(kind, on);
+        resolve(args);
+      };
+      const t = setTimeout(() => {
+        this.off(kind, on);
+        reject(gone(`no answer from ${this.host} to ${what} within ${Math.round(ms / 1000)} s`));
+      }, ms);
+      this.on(kind, on);
+    });
+    p.catch(() => {});
+    return p;
+  }
+
   async close() {
     if (this.closed) return;
     this.closed = true;
@@ -450,3 +562,17 @@ export class Em373xUnit extends EventEmitter {
   }
 }
 
+
+/** The first frequency of each 100-point block (2.5 MHz) with a point missing. */
+export function scanGaps(levels, startKhz, stopKhz) {
+  const gaps = [];
+  for (let block = startKhz; block <= stopKhz; block += 100 * P.STEP_KHZ) {
+    for (let f = block; f < block + 100 * P.STEP_KHZ && f <= stopKhz; f += P.STEP_KHZ) {
+      if (!levels.has(f)) {
+        gaps.push(block);
+        break;
+      }
+    }
+  }
+  return gaps;
+}

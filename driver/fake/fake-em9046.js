@@ -64,6 +64,9 @@ export function defaultTable() {
     c('presets.presetlist.selectedItem', '1.01');
     c('presets.presetlist.index', 0);
     c('handheld.afSource.item', fitted ? 'Mic' : '');
+    c('scanFine', 0);
+    c('startFrequency', 0);
+    c('scanSteps', 0);
     for (const k of ['cmdmode', 'encryption', 'handheld.gain', 'handheld.lowcut', 'handheld.lock', 'handheld.view', 'handheld.emulation', 'handheld.rfMode']) c(`${k}.index`, 0);
   }
   return t;
@@ -87,6 +90,10 @@ export function encodeLevels(records) {
     b[o + 2] = byte(r.rf[0]);
     b[o + 3] = byte(r.rf[1]);
     b[o + 4] = (r.quality[0] << 5) | (r.quality[1] << 1);
+    if (r.step) {
+      b[o + 6] = (r.step >> 8) & 0x03;
+      b[o + 7] = r.step & 0xff;
+    }
   });
   return b;
 }
@@ -128,6 +135,8 @@ export class FakeEm9046 {
     this.table = table;
     this.pushLevelsOnly = pushLevelsOnly;
     this.enforceRemote = true;
+    this.scanStepMs = 2;
+    this.scanning = null;
     this.t = 0;
     this.sets = [];
     this.observers = [];
@@ -157,7 +166,13 @@ export class FakeEm9046 {
   }
 
   get(p) {
-    if (p === 'mainframe.levelinput.input') return levelBlock(this.t);
+    if (p === 'mainframe.levelinput.input') {
+      const records = levelsAt(this.t);
+      // a scanning channel reports the point it has just measured, by number
+      const sc = this.scanning;
+      if (sc) records[sc.n - 1] = { rf: [this.levelAt(sc.start + 25 * sc.step), this.levelAt(sc.start + 25 * sc.step) - 3], af: -90, quality: [0, 0], step: sc.step };
+      return encodeLevels(records);
+    }
     if (!(p in this.table)) throw new DOException('NSUnknownKeyException', `not key value coding-compliant for the key ${p}`);
     return this.table[p];
   }
@@ -172,6 +187,8 @@ export class FakeEm9046 {
       v = v === NSNull || v == null ? asker : v;
     } else if (this.enforceRemote && this.table['mainframe.remoteip'] !== (this.peer ?? '127.0.0.1')) return;
     this.table[p] = typeof v === 'string' ? v : v?.valueOf?.() ?? v;
+    const scan = /^mainframe\.channel_(\d)\.scanSteps$/.exec(p);
+    if (scan) this.runScan(Number(scan[1]), Number(this.table[p]));
     const m = /^mainframe\.channel_(\d)\.presets\.presetlist\.index$/.exec(p);
     if (m) this.table[`mainframe.channel_${m[1]}.presets.presetlist.selectedItem`] = this.table[`mainframe.channel_${m[1]}.presets.presetlist.items`][this.table[p]] ?? '';
     const f = /^mainframe\.channel_(\d)\.presets\.frequency$/.exec(p);
@@ -194,6 +211,37 @@ export class FakeEm9046 {
     this.table[c('presets.presetlist.index')] = 0;
     this.table[c('presets.presetlist.selectedItem')] = `${bank}.01`;
     this.table[c('presets.frequency')] = base;
+  }
+
+  /** The level a scan finds at `khz`, in dBm: a floor, the channels' own carriers, and one other. */
+  levelAt(khz) {
+    const carriers = [1, 2, 3, 4, 5, 6].map((n) => this.table[`mainframe.channel_${n}.presets.frequency`]).filter(Boolean);
+    carriers.push(530_400);
+    let mw = 10 ** (-10.5) * (1 + (((khz * 2654435761) >>> 0) / 0xffffffff));
+    for (const c of carriers) mw += 10 ** (-4.5) / (1 + ((khz - c) / 50) ** 2);
+    return Math.max(-127, Math.min(0, 10 * Math.log10(mw)));
+  }
+
+  /** Channel `n` sweeps `steps` points after its start frequency, one point every few milliseconds. */
+  runScan(n, steps) {
+    clearTimeout(this.scanTimer);
+    this.scanning = null;
+    const c = (k) => this.table[`mainframe.channel_${n}.${k}`];
+    if (!steps || c('state.selectedItem') !== 'monitoring') return;
+    const sc = { n, start: Number(c('startFrequency')), steps, step: 0 };
+    const tick = () => {
+      if (this.scanning !== sc) return;
+      sc.step += 1;
+      // a point now and then is not reported, as on a busy link
+      if (!this.dropScanSteps?.has(sc.step)) this.notify('mainframe.levelinput.input');
+      if (sc.step >= sc.steps) {
+        this.scanning = null;
+        return;
+      }
+      this.scanTimer = setTimeout(tick, this.scanStepMs);
+    };
+    this.scanning = sc;
+    this.scanTimer = setTimeout(tick, this.scanStepMs);
   }
 
   notify(keyPath) {
@@ -220,6 +268,7 @@ export class FakeEm9046 {
   }
 
   async stop() {
+    clearTimeout(this.scanTimer);
     clearInterval(this.timer);
     this.server?.close();
   }

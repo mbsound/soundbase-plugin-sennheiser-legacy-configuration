@@ -22,9 +22,12 @@ export const ID = Object.freeze({
   sortStatus: [0xcd6395d9, 0xcd639738],
   serviceIn: [0xca1e3a87],
   serviceOut: [0xca1e3774],
+  scan: [0xc9ddb05d, 0xc9de1886],
+  scanStatus: [0xc9ddca8b, 0xc9de187e],
+  scanResult: [0xc9ddcab7, 0xc9de1875],
 });
 
-export const SIZE = Object.freeze({ attrib1: 0x16c, attrib2: 0x577, status: 0x2c, statusReply: 0x5b, identify: 0x2b, serviceIn: 0x42d, serviceOut: 0x77 });
+export const SIZE = Object.freeze({ scan: 0x35, scanResult: 0x283, attrib1: 0x16c, attrib2: 0x577, status: 0x2c, statusReply: 0x5b, identify: 0x2b, serviceIn: 0x42d, serviceOut: 0x77 });
 
 /** AF output: raw 0–28 is −10 to +18 dB. */
 export const AF_OUT = Object.freeze(Array.from({ length: 29 }, (_, raw) => ({ raw, db: raw - 10 })));
@@ -329,3 +332,87 @@ export function parseVersionLines(lines) {
 
 /** Status-reply builders and layouts for the simulator. */
 export const LAYOUT = Object.freeze({ H, HDR_ENABLE, HE, STATUS });
+
+// ---------------------------------------------------------------------------
+// Fast scan
+// ---------------------------------------------------------------------------
+//
+// A receiver sweeps start…stop in 25 kHz steps and answers with result packets
+// of up to 100 points each: kHz, and the level in µV. The last packet of a
+// sweep ends exactly on the stop frequency; a packet with no points also ends it.
+
+const SCAN = Object.freeze({ start: 0x1f, stop: 0x23, step: 0x27, state: 0x29, flag: 0x2a, enables: 0x31 });
+const RESULT = Object.freeze({ freqs: 0x1f, levels: 0x1af, count: 0x277, enable: 0x282, points: 100 });
+
+/** Start (`run` true) or stop a fast scan on receiver `rx`. */
+export function scanControl(rx, startKhz, stopKhz, run = true) {
+  const b = Buffer.alloc(SIZE.scan);
+  b.writeUInt32LE(ID.scan[rx] >>> 0, 0);
+  b.writeUInt32LE(SIZE.scan, 4);
+  b[SCAN.flag] = 1;
+  if (run) {
+    b.writeUInt32LE(startKhz >>> 0, SCAN.start);
+    b.writeUInt32LE(stopKhz >>> 0, SCAN.stop);
+    b.writeUInt16LE(STEP_KHZ, SCAN.step);
+    b[SCAN.state] = 1;
+    b.fill(1, SCAN.enables, SCAN.enables + 4); // start, stop, step, state
+  } else {
+    b[SCAN.enables + 3] = 1; // state only: 0
+  }
+  return b;
+}
+
+/** What a receiver says about its scan: the start, stop and state it holds, each where enabled. */
+export function parseScanStatus(buf) {
+  if (buf.length < SIZE.scan) return null;
+  const on = (i) => buf[SCAN.enables + i] !== 0;
+  return {
+    startKhz: on(0) ? buf.readUInt32LE(SCAN.start) : null,
+    stopKhz: on(1) ? buf.readUInt32LE(SCAN.stop) : null,
+    running: on(3) ? buf[SCAN.state] !== 0 : null,
+  };
+}
+
+/** One result packet: up to 100 { khz, uv }; `points` is null when the packet is not enabled. */
+export function parseScanResult(buf) {
+  if (buf.length < SIZE.scanResult || buf[RESULT.enable] === 0) return { points: null };
+  const count = Math.min(buf.readUInt16LE(RESULT.count), RESULT.points);
+  const points = [];
+  for (let i = 0; i < count; i++) points.push({ khz: buf.readUInt32LE(RESULT.freqs + 4 * i), uv: buf.readUInt16LE(RESULT.levels + 2 * i) });
+  return { points };
+}
+
+/** Ask again for the 100 points from `startKhz` on. */
+export function scanReRequest(rx, startKhz, myIp) {
+  const b = Buffer.alloc(SIZE.scanResult);
+  b.writeUInt32LE(ID.scanResult[rx] >>> 0, 0);
+  b.writeUInt32LE(SIZE.scanResult, 4);
+  b.writeUInt32LE(ipToU32(myIp ?? '0.0.0.0'), H.requester);
+  b.writeUInt32LE(startKhz >>> 0, RESULT.freqs);
+  b.writeUInt16LE(1, RESULT.count);
+  for (const off of [0x279, 0x27c, 0x280, 0x282]) b[off] = 1;
+  return b;
+}
+
+/** A result packet, as a receiver sends one (for the simulator). */
+export function scanResultPacket(rx, points) {
+  const b = Buffer.alloc(SIZE.scanResult);
+  b.writeUInt32LE(ID.scanResult[rx] >>> 0, 0);
+  b.writeUInt32LE(SIZE.scanResult, 4);
+  points.slice(0, RESULT.points).forEach((p, i) => {
+    b.writeUInt32LE(p.khz >>> 0, RESULT.freqs + 4 * i);
+    b.writeUInt16LE(Math.max(0, Math.min(0xffff, Math.round(p.uv))), RESULT.levels + 2 * i);
+  });
+  b.writeUInt16LE(Math.min(points.length, RESULT.points), RESULT.count);
+  b.fill(1, 0x279, 0x283);
+  return b;
+}
+
+/** A scan status, as a receiver sends one (for the simulator). */
+export function scanStatusPacket(rx, startKhz, stopKhz, running) {
+  const b = scanControl(rx, startKhz, stopKhz, true);
+  b.writeUInt32LE(ID.scanStatus[rx] >>> 0, 0);
+  b[SCAN.state] = running ? 1 : 0;
+  return b;
+}
+

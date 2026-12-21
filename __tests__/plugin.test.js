@@ -196,3 +196,30 @@ test('NET 1: ten ports, every receiver type, writes', async () => {
     stream.close();
   }
 });
+
+for (const modelId of ['em9046', 'em3732']) {
+  test(`${modelId}: a sweep over HTTP, beside monitoring`, async () => {
+    const { id, remove } = await addSim(modelId);
+    const path = `/devices/${encodeURIComponent(id)}`;
+    try {
+      const startHz = modelId === 'em9046' ? 500_000_000 : 538_000_000;
+      const cfg = await request('POST', `${path}/configuration`, { startHz, stopHz: startHz + 2_000_000 });
+      assert.equal(cfg.status, 200, JSON.stringify(cfg.body));
+      assert.equal(cfg.body.pointCount, 81);
+      assert.equal((await request('POST', `${path}/sweep/start`)).status < 300, true);
+      const trace = await waitFor(async () => {
+        const t = await request('GET', `${path}/trace`);
+        return t.status === 200 ? t.body : null;
+      }, 20_000, `${modelId} trace`);
+      assert.equal(trace.amplitudesDbm.length, 81);
+      assert.equal(trace.startHz, startHz);
+      assert.ok(trace.amplitudesDbm.every((v) => Number.isFinite(v)));
+      assert.equal((await request('POST', `${path}/sweep/stop`)).status < 300, true);
+      // monitoring carries on through it
+      const row = (await request('GET', '/devices')).body.devices.find((d) => d.id === id);
+      assert.equal(row.status.status, 'ok');
+    } finally {
+      await remove();
+    }
+  });
+}

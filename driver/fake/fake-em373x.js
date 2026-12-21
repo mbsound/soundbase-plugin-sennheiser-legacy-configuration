@@ -38,9 +38,16 @@ export class FakeEm373x {
     this.remote = 0;
     this.remoteIp = 0;
     this.banks = Array.from({ length: P.FACTORY_BANKS }, (_, b) => Array.from({ length: 20 }, (_, n) => lowerKhz + 1000 + b * 3000 + n * 4000));
+    // a receiver is always on a frequency its selected bank holds
+    for (const r of this.rx) if (r.bank > 0) this.banks[r.bank - 1][r.channel - 1] = r.frequencyKhz;
     this.socket = null;
     this.received = [];
     this.silent = false;
+    // scanning: one sweep in progress per receiver, blocks to leave out once, and how fast blocks go out
+    this.scans = new Map();
+    this.dropScanBlocks = new Set();
+    this.scanBlockMs = 15;
+    this.retuneWhileScanning = true;
   }
 
   async start(host = '127.0.0.1', port = 0) {
@@ -66,6 +73,7 @@ export class FakeEm373x {
 
   async stop() {
     clearInterval(this.timer);
+    for (const sc of this.scans.values()) clearTimeout(sc.timer);
     await new Promise((r) => (this.socket ? this.socket.close(r) : r()));
     this.socket = null;
   }
@@ -97,6 +105,61 @@ export class FakeEm373x {
     } else if (kind === 'attrib2') this.reply(this.attrib2(rx), rinfo);
     else if (kind === 'status') this.reply(this.statusReply(rx), rinfo);
     else if (kind === 'serviceIn') this.service(msg, rinfo);
+    else if (kind === 'scan') this.scanControl(rx, msg, rinfo);
+    else if (kind === 'scanResult') this.reSend(rx, msg.readUInt32LE(0x1f), rinfo);
+  }
+
+  // ---------------------------------------------------------------- scanning
+
+  /** The level a scan finds at `khz`, in µV: a noise floor, the receivers' own carriers, and two others. */
+  levelAt(khz) {
+    const carriers = [...this.rx.map((r) => r.frequencyKhz), this.lowerKhz + 21_300, this.lowerKhz + 47_850];
+    let uv = 1.5 + ((khz * 2654435761) >>> 0) / 0xffffffff;
+    for (const c of carriers) uv += 260 / (1 + ((khz - c) / 60) ** 2);
+    return uv;
+  }
+
+  block(from, stop) {
+    const points = [];
+    for (let f = from; f <= stop && points.length < 100; f += P.STEP_KHZ) points.push({ khz: f, uv: this.levelAt(f) });
+    return points;
+  }
+
+  scanControl(rx, msg, rinfo) {
+    const st = P.parseScanStatus(msg);
+    const prev = this.scans.get(rx);
+    if (prev) clearTimeout(prev.timer);
+    this.scans.delete(rx);
+    if (!st?.running) {
+      this.reply(P.scanStatusPacket(rx, 0, 0, false), rinfo);
+      return;
+    }
+    const { startKhz, stopKhz } = st;
+    (this.lastStop ??= {})[rx] = stopKhz;
+    const sc = { startKhz, stopKhz, next: startKhz, index: 0, timer: null };
+    this.scans.set(rx, sc);
+    this.reply(P.scanStatusPacket(rx, startKhz, stopKhz, true), rinfo);
+    const tick = () => {
+      if (this.scans.get(rx) !== sc) return;
+      const points = this.block(sc.next, stopKhz);
+      // the receiver retunes as it goes
+      if (this.retuneWhileScanning) this.rx[rx].frequencyKhz = points[points.length - 1].khz;
+      if (!this.dropScanBlocks.delete(sc.index)) this.reply(P.scanResultPacket(rx, points), rinfo);
+      sc.index += 1;
+      sc.next = points[points.length - 1].khz + P.STEP_KHZ;
+      if (sc.next > stopKhz) {
+        this.scans.delete(rx);
+        return;
+      }
+      sc.timer = setTimeout(tick, this.scanBlockMs);
+    };
+    sc.timer = setTimeout(tick, this.scanBlockMs);
+  }
+
+  /** A block asked for again: 100 points from `fromKhz`, within the last sweep's range. */
+  reSend(rx, fromKhz, rinfo) {
+    const stop = this.lastStop?.[rx] ?? this.upperKhz;
+    this.reply(P.scanResultPacket(rx, this.block(fromKhz, Math.min(stop, fromKhz + 99 * P.STEP_KHZ))), rinfo);
   }
 
   applyAttrib1(rx, msg, rinfo) {

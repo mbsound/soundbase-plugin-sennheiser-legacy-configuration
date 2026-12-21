@@ -1,6 +1,6 @@
 {
   "name": "soundbase-plugin-sennheiser-legacy-configuration",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "Sennheiser Legacy Configuration: SoundBase plugin for Sennheiser receivers SoundBase does not drive natively (EM 3731/3732, Digital 9000 EM 9046, NET 1 and the receivers on its ports).",
   "author": {
     "name": "Matt Bell",

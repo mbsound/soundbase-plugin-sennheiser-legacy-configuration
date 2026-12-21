@@ -75,6 +75,9 @@ const DEVICE_KEYS = [
   'mainframe.network.ether.lan1', 'mainframe.network.ether.lan2',
 ];
 export const LEVELS = 'mainframe.levelinput.input';
+/** Points per scan chunk, and how long a chunk may go without a new point. */
+const SCAN_CHUNK = 80;
+const SCAN_IDLE_MS = 10_000;
 /** What is fitted where: read before anything that depends on it. */
 const TYPE_KEYS = [...Array.from({ length: CHANNELS }, (_, i) => ch(i + 1, 'type')), ...Array.from({ length: SLOTS }, (_, i) => out(i + 1, 'type'))];
 const isDoException = (err) => err?.exceptionName != null;
@@ -92,6 +95,8 @@ export function parseLevels(buf) {
       af: half(r[1]),
       rf: [half(r[2]), half(r[3])],
       quality: [r[4] >> 5, (r[4] >> 1) & 0x07],
+      // while the channel scans: the number of the point just measured
+      scanStep: ((r[6] & 0x03) << 8) | r[7],
     };
   });
 }
@@ -499,6 +504,100 @@ export class Em9046Unit extends EventEmitter {
     return this.setChannel(n, `${key}.index`, new NSNumber('i', index));
   }
 
+  // -------------------------------------------------------------------------
+  // Scanning: one receive channel used as a scanner
+  // -------------------------------------------------------------------------
+
+  /** The range a channel can scan, in kHz: the booster's active range. */
+  scanRange() {
+    return { lowerKhz: int(this.values['mainframe.boosterManager.activeRange.minFrequency']) || 0, upperKhz: int(this.values['mainframe.boosterManager.activeRange.maxFrequency']) || 0 };
+  }
+
+  /**
+   * Sweep `startKhz`…`stopKhz` in 25 kHz steps with channel `n`, which is taken
+   * out of service ("monitoring") for the sweep and given back its state after.
+   * The sweep goes in chunks of 80 points; each point arrives in the meter
+   * stream, numbered. Runs of 6 or more points that did not arrive are measured
+   * again; anything still missing is left out of `levels` (`filled` counts it).
+   * Resolves { levels: Map(kHz → dBm), filled }.
+   */
+  async scan(n, startKhz, stopKhz, { cancelled = () => false } = {}) {
+    if (this.closed || !this.client) throw gone('the receiver is offline; the scan was not started');
+    if (!this.fitted(n)) throw new Em9046Error(`channel ${n} has no receiver module`);
+    const client = this.client;
+    await this.ensureRemote();
+    const state = ch(n, 'state.selectedItem');
+    const saved = str(await client.valueForKeyPath(state));
+    const levels = new Map();
+    const observer = await client.addObserver(LEVELS, (kp, change) => {
+      const record = parseLevels(plain(change?.new))?.[n - 1];
+      if (record) this.scanSink?.(record);
+    });
+    try {
+      // a scan left running is stopped first
+      if (saved === SCANNING) await client.setValueForKeyPath(new NSNumber('i', 0), ch(n, 'scanSteps'));
+      await client.setValueForKeyPath(SCANNING, state);
+      for (let cur = startKhz - STEP_KHZ; cur < stopKhz && !cancelled() && !this.closed; cur += SCAN_CHUNK * STEP_KHZ) {
+        await this.scanChunk(n, cur, Math.min(cur + SCAN_CHUNK * STEP_KHZ, stopKhz), levels, cancelled);
+      }
+      // a long run of missing points is measured again, once
+      for (const [from, to] of missingRuns(levels, startKhz, stopKhz).filter(([a, b]) => (b - a) / STEP_KHZ + 1 >= 6)) {
+        if (cancelled() || this.closed) break;
+        await this.scanChunk(n, from - STEP_KHZ, to, levels, cancelled).catch(() => {});
+      }
+    } finally {
+      this.scanSink = null;
+      if (!this.closed) {
+        await client.setValueForKeyPath(new NSNumber('i', 0), ch(n, 'scanSteps')).catch(() => {});
+        const back = saved === SCANNING || !saved ? 'normal' : saved;
+        if (back !== 'Not available') await client.setValueForKeyPath(back, state).catch(() => {});
+        await client.removeObserver(observer, LEVELS).catch(() => {});
+      }
+    }
+    const expected = (stopKhz - startKhz) / STEP_KHZ + 1;
+    return { levels, filled: Math.max(0, expected - levels.size) };
+  }
+
+  /** Measure the points after `fromKhz` up to `toKhz`: fine, start, then the number of points. */
+  async scanChunk(n, fromKhz, toKhz, levels, cancelled) {
+    const steps = Math.round((toKhz - fromKhz) / STEP_KHZ);
+    if (steps < 1) return;
+    const client = this.client;
+    let last = 0;
+    const done = new Promise((resolve, reject) => {
+      let timer = null;
+      const finish = (fn) => {
+        clearTimeout(timer);
+        clearInterval(watch);
+        this.scanSink = null;
+        fn();
+      };
+      const arm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(() => reject(gone(`the receiver at ${this.host} stopped sending scan data`))), SCAN_IDLE_MS);
+      };
+      const watch = setInterval(() => {
+        if (cancelled() || this.closed) finish(resolve);
+      }, 100);
+      this.scanSink = (record) => {
+        const i = record.scanStep;
+        if (i === last || i > steps) return;
+        // the count going back means the chunk is over
+        if (i < last) return finish(resolve);
+        last = i;
+        levels.set(fromKhz + STEP_KHZ * i, Math.max(record.rf[0], record.rf[1]));
+        if (i === steps) return finish(resolve);
+        arm();
+      };
+      arm();
+    });
+    done.catch(() => {});
+    await client.setValueForKeyPath(new NSNumber('i', 1), ch(n, 'scanFine'));
+    await client.setValueForKeyPath(new NSNumber('d', fromKhz), ch(n, 'startFrequency'));
+    await client.setValueForKeyPath(new NSNumber('i', steps), ch(n, 'scanSteps'));
+    await done;
+  }
+
   async close() {
     if (this.closed) return;
     this.closed = true;
@@ -530,3 +629,18 @@ export function localIps() {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The runs of 25 kHz points between start and stop with no level: [[fromKhz, toKhz]]. */
+export function missingRuns(levels, startKhz, stopKhz) {
+  const runs = [];
+  let from = null;
+  for (let f = startKhz; f <= stopKhz; f += STEP_KHZ) {
+    if (!levels.has(f)) from ??= f;
+    else if (from != null) {
+      runs.push([from, f - STEP_KHZ]);
+      from = null;
+    }
+  }
+  if (from != null) runs.push([from, stopKhz]);
+  return runs;
+}

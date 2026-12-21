@@ -1,7 +1,8 @@
 import * as P from './packets.js';
 // The EM 3731 / EM 3732 family as the adapter sees it.
 
-import { Em373xUnit, MODELS, modelFromAdvert } from './unit.js';
+import { Em373xUnit, MODELS, modelFromAdvert, SCAN_TIMEOUT_MS } from './unit.js';
+import { log } from '../common/log.js';
 import { sharedBus, Em373xBus } from './bus.js';
 import { buildSettings, reportExtras } from './settings.js';
 import { FakeEm373x } from '../fake/fake-em373x.js';
@@ -65,6 +66,55 @@ export const family = {
       async stop() {
         bus.release();
         await fake.stop();
+      },
+    };
+  },
+
+  /** A receiver of the unit used as a scanner; it retunes while it scans. */
+  scanner(unit) {
+    const count = unit.model.receivers;
+    const rxOf = (c) => Math.min(count, Math.max(1, Number(c.scanReceiver) || count)) - 1;
+    const saved = new Map(); // receiver -> how it was tuned before scanning
+    return {
+      controls: () => [
+        {
+          id: 'scanReceiver',
+          type: 'dropdown',
+          label: 'Scanning Receiver',
+          default: String(count),
+          choices: Array.from({ length: count }, (_, i) => ({ id: String(i + 1), label: `Receiver ${i + 1}` })),
+        },
+      ],
+      range: (c) => unit.scanRange(rxOf(c)),
+      warnings: (c) => [{ id: 'retunes', severity: 'info', message: `Receiver ${rxOf(c) + 1} retunes while it scans, so it can't carry a mic meanwhile. It is set back when scanning stops.` }],
+      // the receiver's own limit on one sweep
+      longestSweepMs: () => SCAN_TIMEOUT_MS,
+      async begin(c) {
+        const a = unit.rx[rxOf(c)].a1;
+        saved.set(rxOf(c), { bank: a.bank, channel: a.channel, frequencyKhz: a.frequencyKhz });
+      },
+      async sweep(startKhz, stopKhz, c, cancelled) {
+        const { levels, filled } = await unit.scan(rxOf(c), startKhz, stopKhz, { cancelled });
+        return { levels: new Map([...levels].map(([khz, uv]) => [khz, P.uvToDbm(uv)])), filled };
+      },
+      /** Stop scanning and tune the receiver back to where it was. */
+      async end(c) {
+        const rx = rxOf(c);
+        await unit.stopScan(rx);
+        const was = saved.get(rx);
+        saved.delete(rx);
+        if (!was?.frequencyKhz || unit.closed) return;
+        await unit.send(P.attrib1Request(rx, unit.myIp)).catch(() => {});
+        await new Promise((r) => setTimeout(r, 300));
+        if (unit.rx[rx].a1.frequencyKhz === was.frequencyKhz) return;
+        const back = was.bank === 0 ? { bank: 0, channel: was.channel, frequency: was.frequencyKhz } : { bank: was.bank, channel: was.channel };
+        try {
+          await unit.write(rx, back);
+          await unit.retuned(rx, unit.status, was.frequencyKhz);
+        } catch (err) {
+          log('warn', `EM 373x at ${unit.host}: receiver ${rx + 1} could not be set back to ${was.frequencyKhz / 1000} MHz after scanning (${err.message})`);
+        }
+        if (unit.rx[rx].a1.frequencyKhz !== was.frequencyKhz) log('warn', `EM 373x at ${unit.host}: receiver ${rx + 1} is at ${unit.rx[rx].a1.frequencyKhz / 1000} MHz after scanning, not ${was.frequencyKhz / 1000} MHz`);
       },
     };
   },

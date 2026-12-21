@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "sennheiser-legacy",
   "name": "Sennheiser Legacy Configuration",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "license": "MIT",
   "platforms": [
     "darwin-arm64",
@@ -19,7 +19,8 @@
     "core": "1.5",
     "modules": {
       "ChannelMonitoring": "1.1",
-      "PropertyControl": "1.1"
+      "PropertyControl": "1.1",
+      "SpectrumAnalyzer": "1.3"
     }
   },
   "runtime": {
@@ -53,12 +54,14 @@
         "meters": true,
         "name": true,
         "frequency": true,
-        "battery": true
+        "battery": true,
+        "spectrumAnalyzer": true
       },
       "traits": {
         "isReceiver": true,
         "isRackDevice": true,
-        "channelCount": 1
+        "channelCount": 1,
+        "isSpectrumAnalyzer": true
       },
       "channelName": {
         "maxLength": 6,
@@ -208,12 +211,14 @@
         "meters": true,
         "name": true,
         "frequency": true,
-        "battery": true
+        "battery": true,
+        "spectrumAnalyzer": true
       },
       "traits": {
         "isReceiver": true,
         "isRackDevice": true,
-        "channelCount": 2
+        "channelCount": 2,
+        "isSpectrumAnalyzer": true
       },
       "channelName": {
         "maxLength": 6,
@@ -363,12 +368,14 @@
         "meters": true,
         "name": true,
         "frequency": true,
-        "battery": true
+        "battery": true,
+        "spectrumAnalyzer": true
       },
       "traits": {
         "isReceiver": true,
         "isRackDevice": true,
-        "channelCount": 2
+        "channelCount": 2,
+        "isSpectrumAnalyzer": true
       },
       "channelName": {
         "maxLength": 6,
@@ -539,12 +546,14 @@
         "meters": true,
         "name": true,
         "frequency": true,
-        "battery": true
+        "battery": true,
+        "spectrumAnalyzer": true
       },
       "traits": {
         "isReceiver": true,
         "isRackDevice": true,
-        "channelCount": 8
+        "channelCount": 8,
+        "isSpectrumAnalyzer": true
       },
       "channelName": {
         "maxLength": 8,
