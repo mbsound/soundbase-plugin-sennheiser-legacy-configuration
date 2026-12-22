@@ -64,6 +64,9 @@ strict as its driver's assumptions, and change both together.
 - **Labels are Title Case; Bank and Channel (or Preset) sit on one row** — rows
   flow two per line in declaration order. Choosing a preset retunes; a typed
   frequency that is a preset selects it.
+- **No tick labels on card meters.** Each labelled scale adds a column that
+  pushes the value cells off the card. Look at a changed card layout in
+  SoundBase before releasing it.
 - **No model or tool names in commits, and nothing in this repository about how
   a protocol was learned.** Describe what the wire format is, not where it came from.
 

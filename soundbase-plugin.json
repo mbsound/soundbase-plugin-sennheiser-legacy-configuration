@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "sennheiser-legacy",
   "name": "Sennheiser Legacy Configuration",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "license": "MIT",
   "platforms": [
     "darwin-arm64",
@@ -81,29 +81,6 @@
               "min": 0,
               "max": 100,
               "steps": 16,
-              "ticks": [
-                {
-                  "value": 11,
-                  "label": "3"
-                },
-                {
-                  "value": 34,
-                  "label": "10"
-                },
-                {
-                  "value": 56,
-                  "label": "30"
-                },
-                {
-                  "value": 79,
-                  "label": "100"
-                },
-                {
-                  "value": 100,
-                  "label": "300"
-                }
-              ],
-              "tickUnit": "µV",
               "unit": "%"
             }
           },
@@ -116,29 +93,6 @@
               "min": 0,
               "max": 100,
               "steps": 16,
-              "ticks": [
-                {
-                  "value": 11,
-                  "label": "3"
-                },
-                {
-                  "value": 34,
-                  "label": "10"
-                },
-                {
-                  "value": 56,
-                  "label": "30"
-                },
-                {
-                  "value": 79,
-                  "label": "100"
-                },
-                {
-                  "value": 100,
-                  "label": "300"
-                }
-              ],
-              "tickUnit": "µV",
               "unit": "%"
             }
           },
@@ -151,29 +105,6 @@
               "min": 0,
               "max": 150,
               "steps": 16,
-              "ticks": [
-                {
-                  "value": 25,
-                  "label": "25"
-                },
-                {
-                  "value": 50,
-                  "label": "50"
-                },
-                {
-                  "value": 75,
-                  "label": "75"
-                },
-                {
-                  "value": 100,
-                  "label": "100"
-                },
-                {
-                  "value": 125,
-                  "label": "125"
-                }
-              ],
-              "tickUnit": "%",
               "unit": "%",
               "warnAt": 124,
               "alarmAt": 146
@@ -357,29 +288,6 @@
               "min": 0,
               "max": 100,
               "steps": 16,
-              "ticks": [
-                {
-                  "value": 11,
-                  "label": "3"
-                },
-                {
-                  "value": 34,
-                  "label": "10"
-                },
-                {
-                  "value": 56,
-                  "label": "30"
-                },
-                {
-                  "value": 79,
-                  "label": "100"
-                },
-                {
-                  "value": 100,
-                  "label": "300"
-                }
-              ],
-              "tickUnit": "µV",
               "unit": "%"
             }
           },
@@ -392,29 +300,6 @@
               "min": 0,
               "max": 100,
               "steps": 16,
-              "ticks": [
-                {
-                  "value": 11,
-                  "label": "3"
-                },
-                {
-                  "value": 34,
-                  "label": "10"
-                },
-                {
-                  "value": 56,
-                  "label": "30"
-                },
-                {
-                  "value": 79,
-                  "label": "100"
-                },
-                {
-                  "value": 100,
-                  "label": "300"
-                }
-              ],
-              "tickUnit": "µV",
               "unit": "%"
             }
           },
@@ -427,29 +312,6 @@
               "min": 0,
               "max": 150,
               "steps": 16,
-              "ticks": [
-                {
-                  "value": 25,
-                  "label": "25"
-                },
-                {
-                  "value": 50,
-                  "label": "50"
-                },
-                {
-                  "value": 75,
-                  "label": "75"
-                },
-                {
-                  "value": 100,
-                  "label": "100"
-                },
-                {
-                  "value": 125,
-                  "label": "125"
-                }
-              ],
-              "tickUnit": "%",
               "unit": "%",
               "warnAt": 124,
               "alarmAt": 146
@@ -633,29 +495,6 @@
               "min": 0,
               "max": 100,
               "steps": 16,
-              "ticks": [
-                {
-                  "value": 11,
-                  "label": "3"
-                },
-                {
-                  "value": 34,
-                  "label": "10"
-                },
-                {
-                  "value": 56,
-                  "label": "30"
-                },
-                {
-                  "value": 79,
-                  "label": "100"
-                },
-                {
-                  "value": 100,
-                  "label": "300"
-                }
-              ],
-              "tickUnit": "µV",
               "unit": "%"
             }
           },
@@ -668,29 +507,6 @@
               "min": 0,
               "max": 100,
               "steps": 16,
-              "ticks": [
-                {
-                  "value": 11,
-                  "label": "3"
-                },
-                {
-                  "value": 34,
-                  "label": "10"
-                },
-                {
-                  "value": 56,
-                  "label": "30"
-                },
-                {
-                  "value": 79,
-                  "label": "100"
-                },
-                {
-                  "value": 100,
-                  "label": "300"
-                }
-              ],
-              "tickUnit": "µV",
               "unit": "%"
             }
           },
@@ -703,29 +519,6 @@
               "min": 0,
               "max": 150,
               "steps": 16,
-              "ticks": [
-                {
-                  "value": 25,
-                  "label": "25"
-                },
-                {
-                  "value": 50,
-                  "label": "50"
-                },
-                {
-                  "value": 75,
-                  "label": "75"
-                },
-                {
-                  "value": 100,
-                  "label": "100"
-                },
-                {
-                  "value": 125,
-                  "label": "125"
-                }
-              ],
-              "tickUnit": "%",
               "unit": "%",
               "warnAt": 124,
               "alarmAt": 146

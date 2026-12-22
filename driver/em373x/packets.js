@@ -431,7 +431,6 @@ export function rfBar(uv) {
   if (uv < 2) return uv;
   return Math.min(100, Math.round(19.509 * Math.log(uv) - 10.565)); // the bar is full from about 289 µV
 }
-export const RF_BAR_TICKS = Object.freeze([[11, '3'], [34, '10'], [56, '30'], [79, '100'], [100, '300']]);
 
 // ---------------------------------------------------------------------------
 // Identify and the receiver's sort status
