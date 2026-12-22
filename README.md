@@ -22,7 +22,8 @@ receivers that SoundBase does not drive natively:
 **EM 3731 / 3732** — per receiver: RF on both antennas, active antenna,
 deviation, mute, transmitter battery, bank and channel. The card draws the
 meters on the receiver's own scales: RF on its 3–300 µV log bar, deviation in
-% of nominal (full scale 150 %); the timeline records RF in
+% of nominal (full scale 150 %), and a green lamp above the RF
+bar of the antenna in use; the timeline records RF in
 dBm and AF in dB. Changes everything the receiver offers: name, bank, channel,
 frequency, the 60-channel user bank "U" (Frequency List), squelch, display,
 lock mode, AF out, booster feed and clock; on the EM 3732 COM also command

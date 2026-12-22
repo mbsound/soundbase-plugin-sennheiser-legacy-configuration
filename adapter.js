@@ -184,7 +184,7 @@ export function reportMeters(onState, status) {
         if (Number.isFinite(c.af)) m.af = c.af;
         if (Number.isFinite(c.quality)) m.lqi = c.quality;
         if (c.afPeak != null) m.afPeak = Boolean(c.afPeak);
-        if (c.antenna) Object.assign(m, { div1: c.antenna === 'A', div2: c.antenna === 'B' });
+        if (c.antenna !== undefined) Object.assign(m, { div1: c.antenna === 'A', div2: c.antenna === 'B' });
         return [i + 1, m];
       }),
     ),

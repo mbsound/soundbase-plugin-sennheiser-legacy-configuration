@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as P from '../driver/em373x/packets.js';
 import { Em373xBus } from '../driver/em373x/bus.js';
 import { Em373xUnit, MODELS, modelFromAdvert, batteryPercent } from '../driver/em373x/unit.js';
-import { buildSettings } from '../driver/em373x/settings.js';
+import { buildSettings, reportExtras } from '../driver/em373x/settings.js';
 import { FakeEm373x } from '../driver/fake/fake-em373x.js';
 
 async function rig(receivers = 2) {
@@ -283,6 +283,28 @@ test('the receiver\'s own meter scales, the frequency list and identify', async 
     await byId('identify').write(unit, true, 1);
     assert.deepEqual(fake.identified, [0]);
     await assert.rejects(byId('identify').write(unit, 'yes', 1), /true or false/);
+  } finally {
+    await done();
+  }
+});
+
+test('the antenna lamps light the antenna in use, and neither while muted', async () => {
+  const { unit, fake, done } = await rig(1);
+  const lamps = async () => {
+    await unit.requestAll();
+    await new Promise((r) => setTimeout(r, 100));
+    const got = {};
+    reportExtras((key, value) => (got[key.split('.').pop()] = value), unit.status);
+    return [got.antennaA.channels[1], got.antennaB.channels[1]];
+  };
+  try {
+    await unit.open();
+    fake.rx[0].rf = [200, 20];
+    assert.deepEqual(await lamps(), [1, 0]);
+    fake.rx[0].rf = [20, 200];
+    assert.deepEqual(await lamps(), [0, 1]);
+    fake.rx[0].mute = 1;
+    assert.deepEqual(await lamps(), [0, 0]);
   } finally {
     await done();
   }

@@ -96,6 +96,9 @@ export function reportExtras(onState, status) {
   onState(X('preset'), per((c) => c.preset));
   onState(X('alerts'), per((c) => c.alerts));
   onState(X('antenna'), per((c) => c.antenna ?? ''));
+  // the lamps above the RF bars: the antenna in use, neither while muted
+  onState(X('antennaA'), per((c) => (c.antenna === 'A' ? 1 : 0)));
+  onState(X('antennaB'), per((c) => (c.antenna === 'B' ? 1 : 0)));
   // the card's meters, on the receiver's own scales
   onState(X('rfBarA'), per((c) => c.rfBar?.[0] ?? null));
   onState(X('rfBarB'), per((c) => c.rfBar?.[1] ?? null));
