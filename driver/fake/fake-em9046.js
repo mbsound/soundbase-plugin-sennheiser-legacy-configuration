@@ -170,7 +170,8 @@ export class FakeEm9046 {
       const records = levelsAt(this.t);
       // a scanning channel reports the point it has just measured, by number
       const sc = this.scanning;
-      if (sc) records[sc.n - 1] = { rf: [this.levelAt(sc.start + 25 * sc.step), this.levelAt(sc.start + 25 * sc.step) - 3], af: -90, quality: [0, 0], step: sc.step };
+      // (the last point it reported: a point it left out is not seen by any later read either)
+      if (sc) records[sc.n - 1] = { rf: [this.levelAt(sc.start + 25 * sc.reported), this.levelAt(sc.start + 25 * sc.reported) - 3], af: -90, quality: [0, 0], step: sc.reported };
       return encodeLevels(records);
     }
     if (!(p in this.table)) throw new DOException('NSUnknownKeyException', `not key value coding-compliant for the key ${p}`);
@@ -228,12 +229,15 @@ export class FakeEm9046 {
     this.scanning = null;
     const c = (k) => this.table[`mainframe.channel_${n}.${k}`];
     if (!steps || c('state.selectedItem') !== 'monitoring') return;
-    const sc = { n, start: Number(c('startFrequency')), steps, step: 0 };
+    const sc = { n, start: Number(c('startFrequency')), steps, step: 0, reported: 0 };
     const tick = () => {
       if (this.scanning !== sc) return;
       sc.step += 1;
       // a point now and then is not reported, as on a busy link
-      if (!this.dropScanSteps?.has(sc.step)) this.notify('mainframe.levelinput.input');
+      if (!this.dropScanSteps?.has(sc.step)) {
+        sc.reported = sc.step;
+        this.notify('mainframe.levelinput.input');
+      }
       if (sc.step >= sc.steps) {
         this.scanning = null;
         return;
