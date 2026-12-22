@@ -48,6 +48,7 @@ export class FakeEm373x {
     this.dropScanBlocks = new Set();
     this.scanBlockMs = 15;
     this.retuneWhileScanning = true;
+    this.canIdentify = true;
   }
 
   async start(host = '127.0.0.1', port = 0) {
@@ -99,6 +100,10 @@ export class FakeEm373x {
     this.received.push({ ...what, buf: msg });
     const { kind, rx } = what;
     if (rx >= this.rx.length) return;
+    if (!this.announced?.has(rx) && this.canIdentify) {
+      (this.announced ??= new Set()).add(rx);
+      this.reply(P.sortStatusPacket(rx, -1), rinfo);
+    }
     if (kind === 'attrib1') {
       this.applyAttrib1(rx, msg, rinfo);
       this.reply(this.attrib1(rx), rinfo);
@@ -106,6 +111,11 @@ export class FakeEm373x {
     else if (kind === 'status') this.reply(this.statusReply(rx), rinfo);
     else if (kind === 'serviceIn') this.service(msg, rinfo);
     else if (kind === 'scan') this.scanControl(rx, msg, rinfo);
+    else if (kind === 'identify') {
+      // acknowledged with sort status 3, and the receiver flashes
+      this.identified = [...(this.identified ?? []), rx];
+      this.reply(P.sortStatusPacket(rx, 3), rinfo);
+    }
     else if (kind === 'scanResult') this.reSend(rx, msg.readUInt32LE(0x1f), rinfo);
   }
 
@@ -180,7 +190,8 @@ export class FakeEm373x {
       if (!msg[e]) continue;
       if (key === 'name') r.name = P.decodeName(msg.subarray(off, off + size));
       else if (key === 'frequency') r.frequencyKhz = msg.readUInt32LE(off);
-      else if (key === 'userBank' || key.startsWith('blocked')) continue;
+      else if (key === 'userBank') r.userBank = Array.from({ length: P.CHANNELS_PER_BANK }, (_, i) => msg.readUInt32LE(off + 4 * i));
+      else if (key.startsWith('blocked')) continue;
       else r[key] = msg[off];
     }
     // storing a frequency writes it into the selected user channel

@@ -252,3 +252,38 @@ test('a packet that is not one we know is written to the log, so a tester can se
   assert.equal(hits.length, 1); // once, however often it arrives
   assert.match(hits[0], /12 bytes: deadbeef 01020304 05060708/);
 });
+
+test('the receiver\'s own meter scales, the frequency list and identify', async () => {
+  // RF on the receiver's log µV bar, as its own scale marks it
+  assert.deepEqual([3, 10, 30, 100, 300].map(P.rfBar), [11, 34, 56, 79, 100]);
+  assert.equal(P.rfBar(301), 0);
+  assert.equal(P.rfBar(1), 1);
+  const { unit, fake, done } = await rig();
+  try {
+    await unit.open();
+    fake.rx[0].rf = [300, 3];
+    fake.rx[0].af = 15;
+    await unit.requestAll();
+    await new Promise((r) => setTimeout(r, 150));
+    const c = unit.status.channels[0];
+    assert.deepEqual(c.rfBar, [100, 11]);
+    assert.equal(c.deviation, 15);
+    const settings = buildSettings(unit);
+    const byId = (id) => settings.find((s) => s.id === id);
+    assert.equal(byId('lowerLimit').read(unit.status, 0), '518.000 MHz');
+    assert.equal(byId('upperLimit').read(unit.status, 0), '608.000 MHz');
+    // one entry of the user bank changes; the rest stay
+    const before = [...fake.rx[1].userBank];
+    await byId('userChannel5').write(unit, 530.012, 2);
+    assert.equal(fake.rx[1].userBank[4], 530_000);
+    assert.deepEqual(fake.rx[1].userBank.filter((_, i) => i !== 4), before.filter((_, i) => i !== 4));
+    assert.equal(byId('userChannel5').read(unit.status, 1), 530);
+    // identify, once the receiver has said it can be
+    assert.equal(byId('identify').role, 'identify');
+    await byId('identify').write(unit, true, 1);
+    assert.deepEqual(fake.identified, [0]);
+    await assert.rejects(byId('identify').write(unit, 'yes', 1), /true or false/);
+  } finally {
+    await done();
+  }
+});

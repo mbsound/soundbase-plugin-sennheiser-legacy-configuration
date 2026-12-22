@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "sennheiser-legacy",
   "name": "Sennheiser Legacy Configuration",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
   "platforms": [
     "darwin-arm64",
@@ -16,9 +16,9 @@
     }
   ],
   "contract": {
-    "core": "1.5",
+    "core": "1.6",
     "modules": {
-      "ChannelMonitoring": "1.1",
+      "ChannelMonitoring": "1.3",
       "PropertyControl": "1.1",
       "SpectrumAnalyzer": "1.3"
     }
@@ -74,21 +74,140 @@
         "channel": [
           {
             "type": "meter",
+            "bind": "x.sennheiser-legacy.rfBarA",
+            "metric": "RF_LEVEL",
+            "label": "RF A",
+            "scale": {
+              "min": 0,
+              "max": 100,
+              "steps": 16,
+              "ticks": [
+                {
+                  "value": 11,
+                  "label": "3"
+                },
+                {
+                  "value": 34,
+                  "label": "10"
+                },
+                {
+                  "value": 56,
+                  "label": "30"
+                },
+                {
+                  "value": 79,
+                  "label": "100"
+                },
+                {
+                  "value": 100,
+                  "label": "300"
+                }
+              ],
+              "tickUnit": "µV",
+              "unit": "%"
+            }
+          },
+          {
+            "type": "meter",
+            "bind": "x.sennheiser-legacy.rfBarB",
+            "metric": "RF_LEVEL",
+            "label": "RF B",
+            "scale": {
+              "min": 0,
+              "max": 100,
+              "steps": 16,
+              "ticks": [
+                {
+                  "value": 11,
+                  "label": "3"
+                },
+                {
+                  "value": 34,
+                  "label": "10"
+                },
+                {
+                  "value": 56,
+                  "label": "30"
+                },
+                {
+                  "value": 79,
+                  "label": "100"
+                },
+                {
+                  "value": 100,
+                  "label": "300"
+                }
+              ],
+              "tickUnit": "µV",
+              "unit": "%"
+            }
+          },
+          {
+            "type": "meter",
+            "bind": "x.sennheiser-legacy.deviation",
+            "metric": "AUDIO_LEVEL",
+            "label": "Dev",
+            "scale": {
+              "min": 0,
+              "max": 150,
+              "steps": 16,
+              "ticks": [
+                {
+                  "value": 25,
+                  "label": "25"
+                },
+                {
+                  "value": 50,
+                  "label": "50"
+                },
+                {
+                  "value": 75,
+                  "label": "75"
+                },
+                {
+                  "value": 100,
+                  "label": "100"
+                },
+                {
+                  "value": 125,
+                  "label": "125"
+                }
+              ],
+              "tickUnit": "%",
+              "unit": "%",
+              "warnAt": 124,
+              "alarmAt": 146
+            }
+          },
+          {
+            "type": "meter",
             "bind": "meters.rf1",
             "metric": "RF_LEVEL",
-            "label": "RF A"
+            "label": "RF A",
+            "visibleWhen": {
+              "bind": "x.sennheiser-legacy.timelineOnly",
+              "equals": true
+            }
           },
           {
             "type": "meter",
             "bind": "meters.rf2",
             "metric": "RF_LEVEL",
-            "label": "RF B"
+            "label": "RF B",
+            "visibleWhen": {
+              "bind": "x.sennheiser-legacy.timelineOnly",
+              "equals": true
+            }
           },
           {
             "type": "meter",
             "bind": "meters.af",
             "metric": "AUDIO_LEVEL",
-            "label": "AF"
+            "label": "AF",
+            "visibleWhen": {
+              "bind": "x.sennheiser-legacy.timelineOnly",
+              "equals": true
+            }
           },
           {
             "type": "value",
@@ -231,21 +350,140 @@
         "channel": [
           {
             "type": "meter",
+            "bind": "x.sennheiser-legacy.rfBarA",
+            "metric": "RF_LEVEL",
+            "label": "RF A",
+            "scale": {
+              "min": 0,
+              "max": 100,
+              "steps": 16,
+              "ticks": [
+                {
+                  "value": 11,
+                  "label": "3"
+                },
+                {
+                  "value": 34,
+                  "label": "10"
+                },
+                {
+                  "value": 56,
+                  "label": "30"
+                },
+                {
+                  "value": 79,
+                  "label": "100"
+                },
+                {
+                  "value": 100,
+                  "label": "300"
+                }
+              ],
+              "tickUnit": "µV",
+              "unit": "%"
+            }
+          },
+          {
+            "type": "meter",
+            "bind": "x.sennheiser-legacy.rfBarB",
+            "metric": "RF_LEVEL",
+            "label": "RF B",
+            "scale": {
+              "min": 0,
+              "max": 100,
+              "steps": 16,
+              "ticks": [
+                {
+                  "value": 11,
+                  "label": "3"
+                },
+                {
+                  "value": 34,
+                  "label": "10"
+                },
+                {
+                  "value": 56,
+                  "label": "30"
+                },
+                {
+                  "value": 79,
+                  "label": "100"
+                },
+                {
+                  "value": 100,
+                  "label": "300"
+                }
+              ],
+              "tickUnit": "µV",
+              "unit": "%"
+            }
+          },
+          {
+            "type": "meter",
+            "bind": "x.sennheiser-legacy.deviation",
+            "metric": "AUDIO_LEVEL",
+            "label": "Dev",
+            "scale": {
+              "min": 0,
+              "max": 150,
+              "steps": 16,
+              "ticks": [
+                {
+                  "value": 25,
+                  "label": "25"
+                },
+                {
+                  "value": 50,
+                  "label": "50"
+                },
+                {
+                  "value": 75,
+                  "label": "75"
+                },
+                {
+                  "value": 100,
+                  "label": "100"
+                },
+                {
+                  "value": 125,
+                  "label": "125"
+                }
+              ],
+              "tickUnit": "%",
+              "unit": "%",
+              "warnAt": 124,
+              "alarmAt": 146
+            }
+          },
+          {
+            "type": "meter",
             "bind": "meters.rf1",
             "metric": "RF_LEVEL",
-            "label": "RF A"
+            "label": "RF A",
+            "visibleWhen": {
+              "bind": "x.sennheiser-legacy.timelineOnly",
+              "equals": true
+            }
           },
           {
             "type": "meter",
             "bind": "meters.rf2",
             "metric": "RF_LEVEL",
-            "label": "RF B"
+            "label": "RF B",
+            "visibleWhen": {
+              "bind": "x.sennheiser-legacy.timelineOnly",
+              "equals": true
+            }
           },
           {
             "type": "meter",
             "bind": "meters.af",
             "metric": "AUDIO_LEVEL",
-            "label": "AF"
+            "label": "AF",
+            "visibleWhen": {
+              "bind": "x.sennheiser-legacy.timelineOnly",
+              "equals": true
+            }
           },
           {
             "type": "value",
@@ -388,21 +626,140 @@
         "channel": [
           {
             "type": "meter",
+            "bind": "x.sennheiser-legacy.rfBarA",
+            "metric": "RF_LEVEL",
+            "label": "RF A",
+            "scale": {
+              "min": 0,
+              "max": 100,
+              "steps": 16,
+              "ticks": [
+                {
+                  "value": 11,
+                  "label": "3"
+                },
+                {
+                  "value": 34,
+                  "label": "10"
+                },
+                {
+                  "value": 56,
+                  "label": "30"
+                },
+                {
+                  "value": 79,
+                  "label": "100"
+                },
+                {
+                  "value": 100,
+                  "label": "300"
+                }
+              ],
+              "tickUnit": "µV",
+              "unit": "%"
+            }
+          },
+          {
+            "type": "meter",
+            "bind": "x.sennheiser-legacy.rfBarB",
+            "metric": "RF_LEVEL",
+            "label": "RF B",
+            "scale": {
+              "min": 0,
+              "max": 100,
+              "steps": 16,
+              "ticks": [
+                {
+                  "value": 11,
+                  "label": "3"
+                },
+                {
+                  "value": 34,
+                  "label": "10"
+                },
+                {
+                  "value": 56,
+                  "label": "30"
+                },
+                {
+                  "value": 79,
+                  "label": "100"
+                },
+                {
+                  "value": 100,
+                  "label": "300"
+                }
+              ],
+              "tickUnit": "µV",
+              "unit": "%"
+            }
+          },
+          {
+            "type": "meter",
+            "bind": "x.sennheiser-legacy.deviation",
+            "metric": "AUDIO_LEVEL",
+            "label": "Dev",
+            "scale": {
+              "min": 0,
+              "max": 150,
+              "steps": 16,
+              "ticks": [
+                {
+                  "value": 25,
+                  "label": "25"
+                },
+                {
+                  "value": 50,
+                  "label": "50"
+                },
+                {
+                  "value": 75,
+                  "label": "75"
+                },
+                {
+                  "value": 100,
+                  "label": "100"
+                },
+                {
+                  "value": 125,
+                  "label": "125"
+                }
+              ],
+              "tickUnit": "%",
+              "unit": "%",
+              "warnAt": 124,
+              "alarmAt": 146
+            }
+          },
+          {
+            "type": "meter",
             "bind": "meters.rf1",
             "metric": "RF_LEVEL",
-            "label": "RF A"
+            "label": "RF A",
+            "visibleWhen": {
+              "bind": "x.sennheiser-legacy.timelineOnly",
+              "equals": true
+            }
           },
           {
             "type": "meter",
             "bind": "meters.rf2",
             "metric": "RF_LEVEL",
-            "label": "RF B"
+            "label": "RF B",
+            "visibleWhen": {
+              "bind": "x.sennheiser-legacy.timelineOnly",
+              "equals": true
+            }
           },
           {
             "type": "meter",
             "bind": "meters.af",
             "metric": "AUDIO_LEVEL",
-            "label": "AF"
+            "label": "AF",
+            "visibleWhen": {
+              "bind": "x.sennheiser-legacy.timelineOnly",
+              "equals": true
+            }
           },
           {
             "type": "value",
@@ -978,6 +1335,11 @@
       "op": "replace"
     },
     {
+      "key": "x.sennheiser-legacy.deviation",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
       "key": "x.sennheiser-legacy.deviceInfo",
       "scope": "device",
       "op": "replace"
@@ -1118,6 +1480,11 @@
       "op": "merge"
     },
     {
+      "key": "x.sennheiser-legacy.identify",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
       "key": "x.sennheiser-legacy.ipAddress",
       "scope": "device",
       "op": "replace"
@@ -1139,6 +1506,11 @@
     },
     {
       "key": "x.sennheiser-legacy.lock",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.lowerLimit",
       "scope": "channel",
       "op": "merge"
     },
@@ -1206,6 +1578,16 @@
       "key": "x.sennheiser-legacy.remoteAccess",
       "scope": "device",
       "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.rfBarA",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.rfBarB",
+      "scope": "channel",
+      "op": "merge"
     },
     {
       "key": "x.sennheiser-legacy.rfModeActive",
@@ -1356,6 +1738,311 @@
       "key": "x.sennheiser-legacy.unitNumber",
       "scope": "device",
       "op": "replace"
+    },
+    {
+      "key": "x.sennheiser-legacy.upperLimit",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel1",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel10",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel11",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel12",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel13",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel14",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel15",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel16",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel17",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel18",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel19",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel2",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel20",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel21",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel22",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel23",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel24",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel25",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel26",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel27",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel28",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel29",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel3",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel30",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel31",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel32",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel33",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel34",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel35",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel36",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel37",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel38",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel39",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel4",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel40",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel41",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel42",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel43",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel44",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel45",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel46",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel47",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel48",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel49",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel5",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel50",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel51",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel52",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel53",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel54",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel55",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel56",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel57",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel58",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel59",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel6",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel60",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel7",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel8",
+      "scope": "channel",
+      "op": "merge"
+    },
+    {
+      "key": "x.sennheiser-legacy.userChannel9",
+      "scope": "channel",
+      "op": "merge"
     },
     {
       "key": "x.sennheiser-legacy.wordClock",

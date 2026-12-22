@@ -35,6 +35,9 @@ export function buildSettings(unit) {
     if (!Number.isFinite(n)) throw bad('the frequency is a number in MHz');
     return u.setFrequency(rx(ch), n);
   });
+  // each receiver's own tuning limits, as the receiver reports them
+  chan('lowerLimit', 'Lower Frequency Limit', 'rf', { type: 'string' }, X('lowerLimit'), (c) => (c.lowerMhz ? `${c.lowerMhz.toFixed(3)} MHz` : ''));
+  chan('upperLimit', 'Upper Frequency Limit', 'rf', { type: 'string' }, X('upperLimit'), (c) => (c.upperMhz ? `${c.upperMhz.toFixed(3)} MHz` : ''));
   chan('booster', 'Booster Feed', 'rf', enumOf(OFF_ON), X('booster'), (c) => c.booster ?? '', async (u, v, ch) => u.write(rx(ch), { booster: pick(OFF_ON, v, 'booster feed') }));
   chan('squelch', 'Squelch', 'receiver', enumOf(SQUELCH_LABELS), X('squelch'), (c) => (c.squelchUv == null ? '' : `${c.squelchUv} µV`), async (u, v, ch) => u.write(rx(ch), { squelch: SQUELCH[pick(SQUELCH_LABELS, v, 'the squelch')].raw }));
   const displays = unit.model.com ? DISPLAY_MODES : DISPLAY_MODES.slice(0, DISPLAY_MODES_PLAIN);
@@ -64,6 +67,26 @@ export function buildSettings(unit) {
   info('remoteAccess', 'Remote Access', 'system', (d) => (d.remoteHolder ? `Held by ${d.remoteHolder}` : 'Free'));
   // anything else the receiver says about itself, as it says it
   info('otherInfo', 'Other Information', 'system', (d) => d.info?.other ?? '');
+  // the receiver flashes, once it has said it can
+  chan('identify', 'Identify', undefined, { type: 'boolean' }, X('identify'), () => false, async (u, v, ch) => {
+    if (typeof v !== 'boolean') throw bad('identify takes true or false');
+    if (!v) return u.status;
+    return u.identify(rx(ch));
+  }, { role: 'identify' });
+
+  // the user bank "U": 60 channels, each a frequency the receiver can tune to
+  for (let n = 1; n <= CHANNELS_PER_BANK; n++) {
+    const label = `U.${String(n).padStart(2, '0')}`;
+    chan(`userChannel${n}`, label, 'frequencyList', { type: 'number', min: lo, max: hi, step: 0.025, unit: 'MHz' }, X(`userChannel${n}`), (c) => (c.userBank?.[n - 1] ? c.userBank[n - 1] / 1000 : 0), async (u, v, ch) => {
+      const mhz = num(v);
+      if (!Number.isFinite(mhz)) throw bad('the frequency is a number in MHz');
+      const r = u.channelStatus(u.rx[rx(ch)], rx(ch));
+      const lower = (r.lowerMhz ?? lo) * 1000;
+      const upper = (r.upperMhz ?? hi) * 1000;
+      const khz = Math.min(upper, Math.max(lower, Math.round((mhz * 1000) / 25) * 25));
+      return u.setUserChannel(rx(ch), n, khz);
+    });
+  }
   return list;
 }
 
@@ -73,5 +96,9 @@ export function reportExtras(onState, status) {
   onState(X('preset'), per((c) => c.preset));
   onState(X('alerts'), per((c) => c.alerts));
   onState(X('antenna'), per((c) => c.antenna ?? ''));
+  // the card's meters, on the receiver's own scales
+  onState(X('rfBarA'), per((c) => c.rfBar?.[0] ?? null));
+  onState(X('rfBarB'), per((c) => c.rfBar?.[1] ?? null));
+  onState(X('deviation'), per((c) => c.deviation ?? null));
 
 }

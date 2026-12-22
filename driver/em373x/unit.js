@@ -170,6 +170,12 @@ export class Em373xUnit extends EventEmitter {
       return;
     }
     if (rx >= this.model.receivers) return;
+    if (kind === 'sortStatus') {
+      const v = P.parseSortStatus(buf);
+      if (v === -1) this.rx[rx].canIdentify = true;
+      if (v != null) this.emit('sortStatus', rx, v);
+      return;
+    }
     if (kind === 'scanStatus') {
       const st = P.parseScanStatus(buf);
       if (st) this.emit('scanStatus', rx, st);
@@ -278,6 +284,11 @@ export class Em373xUnit extends EventEmitter {
       preset: bankLabel && a.channel ? `${bankLabel}.${String(a.channel).padStart(2, '0')}` : '',
       rf: [s.rfA, s.rfB].map((v) => (v == null || v > P.RF_MAX_UV ? null : P.uvToDbm(v))),
       rfUv: [s.rfA ?? null, s.rfB ?? null],
+      // the receiver's own meters: RF on its log µV bar (0–100), AF as deviation in % (0–150)
+      rfBar: [P.rfBar(s.rfA), P.rfBar(s.rfB)],
+      deviation: s.af == null || muted ? null : s.af > 150 ? 0 : s.af,
+      userBank: a.userBank ?? [],
+      canIdentify: Boolean(r.canIdentify),
       antenna: muted ? null : s.antenna === 1 ? 'A' : s.antenna === 0 ? 'B' : null,
       af: s.af == null || muted ? null : P.afToDb(s.af > 150 ? 0 : s.af),
       afPercent: s.af == null || s.af > 150 ? null : s.af,
@@ -339,6 +350,7 @@ export class Em373xUnit extends EventEmitter {
       const a = this.rx[rx].a1;
       if (k === 'name') return a.name === P.decodeName(v);
       if (k === 'frequency') return a.frequencyKhz === v;
+      if (k === 'userBank') return (a.userBank ?? []).every((khz, i) => khz === v.readUInt32LE(4 * i));
       if (k in P.A1 && !Buffer.isBuffer(v)) return a[k] === v;
       return true;
     });
@@ -442,6 +454,36 @@ export class Em373xUnit extends EventEmitter {
       await reply.catch(() => {});
     }
     return this.closed ? status : this.status;
+  }
+
+  /**
+   * Flash receiver `rx`. A receiver offers this once it has announced that it
+   * can be sorted; it acknowledges, and is asked once more if it does not.
+   */
+  async identify(rx) {
+    if (this.closed) throw gone('the receiver is offline; nothing was sent');
+    if (!this.rx[rx].canIdentify) throw new Em373xError(`receiver ${rx + 1} has not said it can be identified`);
+    for (let i = 0; i < 2; i++) {
+      const ack = this.untilEvent('sortStatus', (r, v) => r === rx && v === 3, 200, 'the identify request');
+      await this.send(P.identifyRequest(rx, this.myIp));
+      try {
+        await ack;
+        return this.status;
+      } catch {
+        /* asked once more */
+      }
+    }
+    throw gone(`receiver ${rx + 1} at ${this.host} did not acknowledge the identify request`);
+  }
+
+  /** Store `khz` as user-bank channel `channel` (1–60); the whole list goes in one write. */
+  async setUserChannel(rx, channel, khz) {
+    const list = [...(this.rx[rx].a1.userBank ?? [])];
+    if (list.length !== P.CHANNELS_PER_BANK) throw gone('the receiver has not reported its user bank yet');
+    list[channel - 1] = khz;
+    const buf = Buffer.alloc(P.CHANNELS_PER_BANK * 4);
+    list.forEach((k, i) => buf.writeUInt32LE((k || 0) >>> 0, 4 * i));
+    return this.write(rx, { userBank: buf });
   }
 
   // -------------------------------------------------------------------------

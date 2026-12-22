@@ -22,6 +22,7 @@ export const GROUPS = Object.freeze([
   { id: 'transmitter', label: 'Transmitter', collapsed: true },
   { id: 'txSync', label: 'Transmitter Sync Settings', collapsed: true },
   { id: 'outputs', label: 'Outputs', collapsed: true },
+  { id: 'frequencyList', label: 'Frequency List', collapsed: true },
   { id: 'network', label: 'Network', collapsed: true },
   { id: 'system', label: 'System', collapsed: true },
 ]);
@@ -52,6 +53,7 @@ export function toProperties(settings) {
     const p = { id: s.id, scope: s.scope, access: s.access, label: s.label, value: s.value, stateBinding: { key: s.key } };
     if (s.group) p.group = s.group;
     if (s.visibleWhen) p.visibleWhen = s.visibleWhen;
+    if (s.role) p.role = s.role;
     return p;
   });
 }

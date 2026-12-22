@@ -416,3 +416,48 @@ export function scanStatusPacket(rx, startKhz, stopKhz, running) {
   return b;
 }
 
+
+// ---------------------------------------------------------------------------
+// The receiver's own meter scales
+// ---------------------------------------------------------------------------
+
+/**
+ * Where an RF level in µV sits on the receiver's log bar, 0–100: 3 µV at 11,
+ * 10 at 34, 30 at 56, 100 at 79, 300 at 100. Above 300 µV is no reading.
+ */
+export function rfBar(uv) {
+  if (uv == null) return null;
+  if (uv > RF_MAX_UV) return 0;
+  if (uv < 2) return uv;
+  return Math.min(100, Math.round(19.509 * Math.log(uv) - 10.565)); // the bar is full from about 289 µV
+}
+export const RF_BAR_TICKS = Object.freeze([[11, '3'], [34, '10'], [56, '30'], [79, '100'], [100, '300']]);
+
+// ---------------------------------------------------------------------------
+// Identify and the receiver's sort status
+// ---------------------------------------------------------------------------
+
+/** Ask receiver `rx` to show itself. */
+export function identifyRequest(rx, myIp) {
+  const b = Buffer.alloc(SIZE.identify);
+  b.writeUInt32LE(ID.identify[rx] >>> 0, 0);
+  b.writeUInt32LE(ipToU32(myIp ?? '0.0.0.0'), H.requester);
+  b.writeUInt32LE(3, 0x1f);
+  b[0x2a] = 1;
+  return b;
+}
+
+/** A receiver's sort status: -1 when it announces it can be sorted and identified, 3 to acknowledge an identify. */
+export function parseSortStatus(buf) {
+  if (buf.length < 0x2b || !buf[0x2a]) return null;
+  return buf.readInt32LE(0x1f);
+}
+
+/** A sort status as a receiver sends one (for the simulator). */
+export function sortStatusPacket(rx, value) {
+  const b = Buffer.alloc(0x2b);
+  b.writeUInt32LE(ID.sortStatus[rx] >>> 0, 0);
+  b.writeInt32LE(value, 0x1f);
+  b[0x2a] = 1;
+  return b;
+}

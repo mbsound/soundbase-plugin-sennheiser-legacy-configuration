@@ -19,11 +19,16 @@ receivers that SoundBase does not drive natively:
 
 ## What it shows and changes
 
-**EM 3731 / 3732** — per receiver: RF on both antennas, active antenna, AF
-deviation, mute, transmitter battery, bank and channel. Changes name, bank,
-channel, frequency, squelch, display, lock mode, AF out, booster feed and
-clock; on the EM 3732 COM also command mode. Shows the unit's own description
-(model, addresses, tuner ranges). The plugin takes the receiver's remote access
+**EM 3731 / 3732** — per receiver: RF on both antennas, active antenna,
+deviation, mute, transmitter battery, bank and channel. The card draws the
+meters on the receiver's own scales: RF on its 3–300 µV log bar, deviation in
+% of nominal (full scale 150 %, ticks at 25–125 %); the timeline records RF in
+dBm and AF in dB. Changes everything the receiver offers: name, bank, channel,
+frequency, the 60-channel user bank "U" (Frequency List), squelch, display,
+lock mode, AF out, booster feed and clock; on the EM 3732 COM also command
+mode and the two "…and Command" displays. Shows each receiver's lower and
+upper frequency limit and the unit's own description, and Identify flashes a
+receiver once it has said it can. The plugin takes the receiver's remote access
 before a change and gives it back when the device is removed.
 
 **EM 9046** — per channel: RF A/B, AF, diversity quality, transmitter battery,
@@ -70,7 +75,7 @@ SoundBase is told the longest the receiver itself allows.
 
 ## Install
 
-Needs SoundBase Desktop 2.29 or later. Download the release zip and unpack it
+Needs SoundBase Desktop 2.29 or later (the card's meter scales need it). Download the release zip and unpack it
 into SoundBase's plugin folder (`~/Library/Application Support/SoundBase
 Desktop/plugins/` on macOS; the `plugins` folder of SoundBase's data folder on
 Windows), then rescan plugins in SoundBase. Turn on **Simulate Receivers** in the plugin
