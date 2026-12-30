@@ -16,9 +16,11 @@ export class Em373xBus extends EventEmitter {
    * @param {number} [o.listenPort]  where receivers send (8137; 0 = any, for tests)
    * @param {number|null} [o.unicastPort]  the second listening port (8138; null = none)
    * @param {string|null} [o.multicast]  group to join (null = none)
+   * @param {number} [o.joinEveryMs]  how often networks that have come up are looked for
    */
-  constructor({ devicePort = PORT, listenPort = PORT, unicastPort = UNICAST_PORT, multicast = MULTICAST } = {}) {
+  constructor({ devicePort = PORT, listenPort = PORT, unicastPort = UNICAST_PORT, multicast = MULTICAST, joinEveryMs = 5000 } = {}) {
     super();
+    this.joinEveryMs = joinEveryMs;
     this.setMaxListeners(0);
     this.devicePort = devicePort;
     this.listenPort = listenPort;
@@ -94,7 +96,15 @@ export class Em373xBus extends EventEmitter {
               /* an interface without multicast is skipped */
             }
           }
-          if (!joined) this.warnings.push(`could not join ${this.multicast} on any network interface; receivers that only multicast will not be heard`);
+          if (!joined) this.warnings.push((this.unjoined = `could not join ${this.multicast} on any network interface; receivers that only multicast will not be heard`));
+          this.stopJoining = keepJoined((addr) => {
+            try {
+              s.addMembership(this.multicast, addr);
+              this.warnings = this.warnings.filter((w) => w !== this.unjoined);
+            } catch {
+              /* an interface without multicast is skipped */
+            }
+          }, this.joinEveryMs);
         }
         this.sockets.push(s);
         resolve(s);
@@ -125,6 +135,7 @@ export class Em373xBus extends EventEmitter {
   }
 
   stop() {
+    this.stopJoining?.();
     for (const s of this.sockets) {
       try {
         s.close();
@@ -136,6 +147,18 @@ export class Em373xBus extends EventEmitter {
     this.main = null;
     this.starting = null;
   }
+}
+
+/** Whichever of this computer's networks come up later, or come back, are joined as well. */
+export function keepJoined(join, everyMs) {
+  let known = new Set(localAddresses());
+  const timer = setInterval(() => {
+    const now = localAddresses();
+    for (const a of now) if (!known.has(a)) join(a);
+    known = new Set(now);
+  }, everyMs);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 export function localAddresses() {

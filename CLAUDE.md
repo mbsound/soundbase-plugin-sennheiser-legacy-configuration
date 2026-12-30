@@ -20,7 +20,8 @@ driver/em9046/          Digital 9000 EM 9046: key-value coding over GNUstep Dist
                         TCP 9046 (gsdo.js is the codec)
 driver/net1/            NET 1 and the receivers on its ten ports (EM 3532, EM 300/500/550 G2,
                         SR 300 IEM G2): multicast memory images, UDP 8101
-driver/common/          settings-table helpers, ids, a DNS-SD browser, a small JSON store
+driver/common/          settings-table helpers, ids, a DNS-SD browser, a small JSON store,
+                        a note of the remote access asked for
 driver/data/            meter lookup tables
 driver/fake/            one simulator per family; the tests and "Simulate Receivers" use them
 __tests__/              drivers against the simulators; the adapter alone; the adapter through the shell
@@ -50,8 +51,13 @@ strict as its driver's assumptions, and change both together.
   in `device.config` on `POST /devices` (or the `net:<host>` id). The store in
   `driver/common/store.js` holds only what a device cannot report back.
 - **Device ids are stable across restarts**: `net:<host>`, `sim:<model>`.
-- **Clamp, do not reject**, where the hardware has a range (frequencies). Reject
-  with a clear message what is not a value at all.
+- **Refuse a frequency outside the receiver's range** with a message that names
+  the range; never tune to the nearest edge instead. Reject with a clear message
+  what is not a value at all. The host shows no reason for a refused change, so
+  the adapter reports it as a warning on the device for a while.
+- **The host's property list is fixed while a device is open.** When a receiver
+  offers something new (a module, a preset list), the adapter rebuilds its own
+  settings (`unit.shape` counts such changes) and warns that the dialog is short.
 - **Every product the adapter announces is declared in the manifest**, every
   card row binds a key that model reports, and every `x.sennheiser-legacy.*` key is
   declared with the scope it is reported in. `npm run state-keys` rewrites the
@@ -60,7 +66,8 @@ strict as its driver's assumptions, and change both together.
   unhandled**: either takes the whole plugin, and every device in it, down.
 - **Only one controller changes a receiver at a time.** Each family takes the
   receiver's remote access before a change, checks who holds it every time,
-  and gives back only what is still its own.
+  and gives back only what it asked for (`driver/common/access.js`): access this
+  computer already held belongs to another program and is left alone.
 - **Labels are Title Case; Bank and Channel (or Preset) sit on one row** — rows
   flow two per line in declaration order. Choosing a preset retunes; a typed
   frequency that is a preset selects it.

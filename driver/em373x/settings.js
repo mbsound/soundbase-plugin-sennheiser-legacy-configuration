@@ -2,7 +2,7 @@
 
 import { X } from '../common/ids.js';
 import { table, enumOf, pick, num, bad } from '../common/settings.js';
-import { encodeName, NAME_LENGTH, NAME_CHARS, SQUELCH, DISPLAY_MODES, COMMAND_MODES, CLOCKS, CHANNELS_PER_BANK, FACTORY_BANKS, AF_OUT, afOutLabel, DISPLAY_MODES_PLAIN } from './packets.js';
+import { encodeName, NAME_LENGTH, NAME_CHARS, SQUELCH, DISPLAY_MODES, COMMAND_MODES, CLOCKS, CHANNELS_PER_BANK, FACTORY_BANKS, AF_OUT, afOutLabel, DISPLAY_MODES_PLAIN, outOfRange } from './packets.js';
 
 const BANKS = [...Array.from({ length: FACTORY_BANKS }, (_, i) => String(i + 1)), 'U'];
 const bankRaw = (label) => (label === 'U' ? 0 : Number(label));
@@ -81,9 +81,10 @@ export function buildSettings(unit) {
       const mhz = num(v);
       if (!Number.isFinite(mhz)) throw bad('the frequency is a number in MHz');
       const r = u.channelStatus(u.rx[rx(ch)], rx(ch));
-      const lower = (r.lowerMhz ?? lo) * 1000;
-      const upper = (r.upperMhz ?? hi) * 1000;
-      const khz = Math.min(upper, Math.max(lower, Math.round((mhz * 1000) / 25) * 25));
+      const lower = Math.round((r.lowerMhz ?? lo) * 1000);
+      const upper = Math.round((r.upperMhz ?? hi) * 1000);
+      const khz = Math.round((mhz * 1000) / 25) * 25;
+      if (!(khz >= lower && khz <= upper)) throw bad(outOfRange(mhz, lower, upper));
       return u.setUserChannel(rx(ch), n, khz);
     });
   }

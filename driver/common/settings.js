@@ -58,6 +58,17 @@ export function toProperties(settings) {
   });
 }
 
+/** Whether `now` offers something `then` (what the settings dialog was given) does not. */
+export function offersMore(now, then) {
+  const known = new Map(then.map((s) => [s.id, s]));
+  return now.some((s) => {
+    const was = known.get(s.id);
+    if (!was) return true;
+    if (s.value.type === 'enum') return s.value.options.some((o) => !was.value.options.includes(o));
+    return s.value.type === 'number' && (s.value.min < was.value.min || s.value.max > was.value.max);
+  });
+}
+
 /** Every setting's current value, reported on its state key. */
 export function reportSettings(onState, settings, status) {
   const seen = new Set();

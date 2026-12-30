@@ -9,6 +9,7 @@ import { EventEmitter } from 'node:events';
 import * as P from './packets.js';
 import { logOnce, hex } from '../common/log.js';
 import { localAddressFor, localAddresses } from './bus.js';
+import { access } from '../common/access.js';
 
 export const MODELS = Object.freeze({
   em3731: { id: 'em3731', name: 'EM 3731', receivers: 1, com: false },
@@ -55,14 +56,21 @@ export class Em373xUnit extends EventEmitter {
     this.bus = bus;
     this.myIp = myIp ?? localAddressFor(host);
     this.timing = { statusEveryMs: STATUS_EVERY_MS, fullEveryMs: FULL_EVERY_MS, openTimeoutMs: OPEN_TIMEOUT_MS, replyTimeoutMs: REPLY_TIMEOUT_MS, writeConfirmMs: WRITE_CONFIRM_MS, ...timing };
-    this.rx = Array.from({ length: model.receivers }, () => ({ a1: {}, banks: null, st: {} }));
+    this.rx = Array.from({ length: model.receivers }, () => ({ a1: {}, banks: null, st: {}, missed: 0, silent: false, scanning: false }));
     this.header = {};
     this.mac = null;
-    this.missed = 0;
     this.timers = [];
     this.closed = false;
-    this.haveRemote = false;
     this.onPacket = (p) => this.handle(p);
+  }
+
+  /** Whether this plugin has asked for the remote access held here, and so gives it back. */
+  get haveRemote() {
+    return access.asked('em373x', this.host, this.bus.devicePort);
+  }
+
+  set haveRemote(on) {
+    access.note('em373x', this.host, this.bus.devicePort, on);
   }
 
   get channelCount() {
@@ -157,8 +165,16 @@ export class Em373xUnit extends EventEmitter {
 
   tick() {
     if (this.closed) return;
-    this.missed += 1;
-    if (this.missed >= LOST_AFTER_TICKS) return this.lose(new Em373xError(`no status from ${this.host} for ${Math.round((this.missed * this.timing.statusEveryMs) / 1000)} s`));
+    for (const r of this.rx) r.missed += 1;
+    const missed = Math.min(...this.rx.map((r) => r.missed));
+    if (missed >= LOST_AFTER_TICKS) return this.lose(new Em373xError(`no status from ${this.host} for ${Math.round((missed * this.timing.statusEveryMs) / 1000)} s`));
+    // one receiver of two gone quiet: its last readings are not shown as current (what it can tune to stays)
+    for (const r of this.rx) {
+      if (r.missed < LOST_AFTER_TICKS || r.silent || r.scanning) continue;
+      r.silent = true;
+      r.st = { lowerKhz: r.st.lowerKhz, upperKhz: r.st.upperKhz };
+      this.emit('status', this.status);
+    }
     for (let r = 0; r < this.model.receivers; r++) this.send(P.statusRequest(r)).catch(() => {});
   }
 
@@ -200,14 +216,15 @@ export class Em373xUnit extends EventEmitter {
     if (parsed.header.remote != null) this.header.remote = parsed.header.remote;
     if (parsed.header.remoteIp !== undefined) this.header.remoteIp = parsed.header.remoteIp;
     else if (parsed.header.remote === false) this.header.remoteIp = null;
-    // access given up, or taken by someone else, is no longer ours
-    if (this.haveRemote && (this.header.remote === false || !this.header.remoteIp || this.remoteHolder)) this.haveRemote = false;
+    // a packet that shows access free may be a late one; one that names another holder settles it
+    if (this.remoteHolder) this.haveRemote = false;
     const { header, ...values } = parsed;
     if (kind === 'attrib1Reply') Object.assign(r.a1, values);
     else if (kind === 'attrib2Reply') r.banks = values.banks;
     else {
       Object.assign(r.st, values);
-      this.missed = 0;
+      r.missed = 0;
+      r.silent = false;
     }
     this.emit(kind, rx);
     if (kind === 'statusReply' || kind === 'attrib1Reply') this.emit('status', this.status);
@@ -275,6 +292,7 @@ export class Em373xUnit extends EventEmitter {
     if (s.afPeak) alerts.push('AF Peak');
     if (s.battery === 1) alerts.push('Low Battery');
     if (muted) alerts.push('Muted');
+    if (r.silent) alerts.push('No Answer');
     return {
       index: i,
       name: a.name ?? '',
@@ -323,8 +341,10 @@ export class Em373xUnit extends EventEmitter {
   async ensureRemote() {
     const holder = this.remoteHolder;
     if (holder) throw new Em373xError(`another computer (${holder}) has remote access to this receiver`);
-    if (this.haveRemote && this.header.remote && this.header.remoteIp) return;
+    if (this.header.remote && this.header.remoteIp) return;
+    this.haveRemote = true;
     for (let i = 0; i < REMOTE_TRIES; i++) {
+      if (this.closed) throw gone('the receiver is offline; the change was not sent');
       const granted = this.until('attrib1Reply', 0, () => this.header.remote === true, this.timing.replyTimeoutMs);
       await this.send(P.remoteAccess(true, this.myIp));
       try {
@@ -334,7 +354,6 @@ export class Em373xUnit extends EventEmitter {
       }
       if (this.remoteHolder) throw new Em373xError(`another computer (${this.remoteHolder}) has remote access to this receiver`);
       if (!this.header.remoteIp) throw new Em373xError('the receiver did not report who holds remote access');
-      this.haveRemote = true;
       return;
     }
     throw gone(`the receiver at ${this.host} did not grant remote access`);
@@ -345,6 +364,7 @@ export class Em373xUnit extends EventEmitter {
     if (this.closed) throw gone('the receiver is offline; the change was not sent');
     if ('frequency' in fields && !(fields.frequency > 0)) throw new Em373xError('that is not a frequency the receiver can tune');
     await this.ensureRemote();
+    if (this.closed) throw gone('the receiver is offline; the change was not sent');
     // a reply to the regular poll can arrive at any time, so only one that shows the new values confirms
     const shows = () => Object.entries(fields).every(([k, v]) => {
       const a = this.rx[rx].a1;
@@ -408,12 +428,26 @@ export class Em373xUnit extends EventEmitter {
     // a limit of 0 is one the receiver has not reported
     const lo = r.st.lowerKhz || this.rx[0].st.lowerKhz || 470000;
     const hi = r.st.upperKhz || this.rx[0].st.upperKhz || 960000;
-    let khz = Math.round((mhz * 1000) / P.STEP_KHZ) * P.STEP_KHZ;
-    khz = Math.min(hi, Math.max(lo, khz));
-    const preset = this.findPreset(rx, khz);
-    if (preset) return this.retuned(rx, await this.write(rx, { bank: preset.bank, channel: preset.channel }), khz);
+    const khz = Math.round((mhz * 1000) / P.STEP_KHZ) * P.STEP_KHZ;
+    if (!(khz >= lo && khz <= hi)) throw new Em373xError(P.outOfRange(mhz, lo, hi));
+    // a bank may have been changed at the receiver since its tables were read: read them again if it lands elsewhere
+    for (let i = 0; i < 2; i++) {
+      const preset = this.findPreset(rx, khz);
+      if (!preset) break;
+      await this.retuned(rx, await this.write(rx, { bank: preset.bank, channel: preset.channel }), khz);
+      if (r.a1.frequencyKhz === khz) return this.status;
+      await this.readBanks(rx);
+    }
     const channel = r.a1.bank === 0 && r.a1.channel ? r.a1.channel : 1;
     return this.write(rx, { bank: 0, channel, frequency: khz });
+  }
+
+  /** Read receiver `rx`'s bank tables again. */
+  async readBanks(rx) {
+    const fresh = ['attrib1Reply', 'attrib2Reply'].map((kind) => this.waitFor(kind, rx, this.timing.replyTimeoutMs));
+    await this.send(P.attrib1Request(rx, this.myIp));
+    await this.send(P.attrib2Request(rx, this.myIp));
+    await Promise.allSettled(fresh);
   }
 
   /** The frequency a bank and channel hold, in kHz, if known. */
@@ -506,8 +540,10 @@ export class Em373xUnit extends EventEmitter {
   async scan(rx, startKhz, stopKhz, { cancelled = () => false, timeoutMs = SCAN_TIMEOUT_MS } = {}) {
     if (this.closed) throw gone('the receiver is offline; the scan was not started');
     await this.ensureRemote();
+    if (this.closed) throw gone('the receiver is offline; the scan was not started');
     const levels = new Map();
     let ended = false;
+    this.rx[rx].scanning = true; // it may have no status to send meanwhile
     const onResult = (r, points) => {
       if (r !== rx || ended) return;
       const last = points[points.length - 1];
@@ -556,6 +592,7 @@ export class Em373xUnit extends EventEmitter {
       return { levels, filled: Math.max(0, expected - levels.size) };
     } finally {
       ended = true;
+      this.rx[rx].scanning = false;
       this.off('scanResult', onResult);
     }
   }
@@ -585,13 +622,18 @@ export class Em373xUnit extends EventEmitter {
     return p;
   }
 
-  async close() {
+  /** `lost`: the receiver has gone quiet, and may not hear that it is given back. */
+  async close({ lost = false } = {}) {
     if (this.closed) return;
     this.closed = true;
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
     // give back only what is still ours
-    if (this.haveRemote && !this.remoteHolder) await this.send(P.remoteAccess(false, this.myIp)).catch(() => {});
+    const heard = this.header.remote != null;
+    const unnamed = this.header.remote && !this.header.remoteIp;
+    if (heard && this.haveRemote && !this.remoteHolder && !unnamed) await this.send(P.remoteAccess(false, this.myIp)).catch(() => {});
+    // after a dropout, or never having heard the receiver, the note stays for the next session
+    if (heard && !lost) this.haveRemote = false;
     this.bus.off(`from:${this.host}`, this.onPacket);
     if (this.acquired) this.bus.release();
     this.acquired = false;
@@ -599,7 +641,7 @@ export class Em373xUnit extends EventEmitter {
 
   lose(err) {
     if (this.closed) return;
-    this.close();
+    this.close({ lost: true });
     this.emit('lost', err);
   }
 }

@@ -81,7 +81,10 @@ export function buildSettings(unit) {
     });
     chan('presetName', 'Preset Name', 'rf', { type: 'string' }, X('preset'), (c) => c.preset ?? '');
   }
-  chan('frequency', 'Frequency', 'rf', { type: 'number', min: st.device.minMhz ?? 470, max: st.device.maxMhz ?? 798, step: 0.025, unit: 'MHz' }, 'frequency', (c) => c.frequencyMhz ?? 0, async (u, v, ch) => {
+  // the dialog's limits are fixed while the device is open, so they span every range that can be
+  // chosen; what the range in use cannot tune is refused with a message
+  const edges = [...unit.deviceItems('mainframe.boosterManager.frequencyRanges').flatMap((r) => r.split('-').map((k) => Number(k) / 1000)), st.device.minMhz, st.device.maxMhz].filter((mhz) => mhz > 0);
+  chan('frequency', 'Frequency', 'rf', { type: 'number', min: edges.length ? Math.min(...edges) : 470, max: edges.length ? Math.max(...edges) : 798, step: 0.025, unit: 'MHz' }, 'frequency', (c) => c.frequencyMhz ?? 0, async (u, v, ch) => {
     fitted(ch);
     const n = num(v);
     if (!Number.isFinite(n)) throw bad('the frequency is a number in MHz');

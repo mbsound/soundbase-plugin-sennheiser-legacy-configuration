@@ -30,7 +30,8 @@ lock mode, AF out, booster feed and clock; on the EM 3732 COM also command
 mode and the two "…and Command" displays. Shows each receiver's lower and
 upper frequency limit and the unit's own description, and Identify flashes a
 receiver once it has said it can. The plugin takes the receiver's remote access
-before a change and gives it back when the device is removed.
+before a change and gives it back when the device is removed. If one of an
+EM 3732's two receivers stops answering, its card says "No Answer".
 
 **EM 9046** — per channel: RF A/B, AF, diversity quality, transmitter battery,
 preset, RF mode and encryption in use, AF source. Changes receiver and channel
@@ -39,7 +40,9 @@ transmitter sync settings the receiver offers (gain, low cut, display, lock,
 cable emulation, RF mode), with the option lists the receiver itself supplies.
 For the unit: word clock, frequency range and the output levels of analog
 output cards; network addresses, versions and operating hours are shown.
-Channels without a receiver module show "No Receiver".
+Channels without a receiver module show "No Receiver". Modules may be fitted or
+swapped while connected; if that adds settings or choices the open settings
+dialog does not list, the device says so.
 
 **NET 1** — one device with a channel per port, each showing what is plugged
 in. EM 3532: RF A/B, AF, squelch (µV), battery, mute; changes name, channel,
@@ -93,6 +96,10 @@ Only one controller should change a receiver at a time. Monitoring and
 scanning the same receiver share one connection to it. Other control
 software may hold the receiver's remote access; while it does, changes
 from SoundBase are refused with a message naming the computer that holds it.
+
+A frequency outside a receiver's tuning range is refused, not moved to the edge
+of the range. The reason for any refused change is shown as a warning on the
+device for a few seconds.
 
 ## Development
 

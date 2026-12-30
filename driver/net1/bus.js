@@ -6,7 +6,7 @@
 import dgram from 'node:dgram';
 import { EventEmitter } from 'node:events';
 import * as P from './packets.js';
-import { localAddresses } from '../em373x/bus.js';
+import { localAddresses, keepJoined } from '../em373x/bus.js';
 import { TYPE, TYPES, newRecord } from './types.js';
 import { logOnce, hex } from '../common/log.js';
 
@@ -21,8 +21,9 @@ export function defaultBase() {
 const EMPTY = P.emptyCommand();
 
 export class Net1Bus extends EventEmitter {
-  constructor({ listenPort = P.PORT, devicePort = P.PORT, unicastPort = P.UNICAST_PORT, multicast = P.MULTICAST, base = defaultBase(), sendEveryMs = SEND_EVERY_MS } = {}) {
+  constructor({ listenPort = P.PORT, devicePort = P.PORT, unicastPort = P.UNICAST_PORT, multicast = P.MULTICAST, base = defaultBase(), sendEveryMs = SEND_EVERY_MS, joinEveryMs = 5000 } = {}) {
     super();
+    this.joinEveryMs = joinEveryMs;
     this.setMaxListeners(0);
     Object.assign(this, { listenPort, devicePort, unicastPort, multicast, base, sendEveryMs });
     this.sockets = [];
@@ -99,6 +100,13 @@ export class Net1Bus extends EventEmitter {
               /* skipped */
             }
           }
+          this.stopJoining = keepJoined((addr) => {
+            try {
+              s.addMembership(this.multicast, addr);
+            } catch {
+              /* skipped */
+            }
+          }, this.joinEveryMs);
           try {
             s.setMulticastLoopback(false);
           } catch {
@@ -253,6 +261,11 @@ export class Net1Bus extends EventEmitter {
     }
   }
 
+  /** Once no command is under way. */
+  idle() {
+    return this.queue;
+  }
+
   next(host, ms) {
     return this.until(host, () => true, ms, 'no image');
   }
@@ -274,6 +287,7 @@ export class Net1Bus extends EventEmitter {
   }
 
   stop() {
+    this.stopJoining?.();
     clearInterval(this.timer);
     for (const s of this.sockets) {
       try {

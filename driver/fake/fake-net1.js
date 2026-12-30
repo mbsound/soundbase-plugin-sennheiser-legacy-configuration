@@ -128,6 +128,7 @@ export class FakeNet1 {
     if (this.clearing) return;
     if (cmd.dest !== this.base || (this.answer.cmd === cmd.id && this.answer.device === cmd.target)) return;
     this.commands.push(cmd);
+    if (this.commands.length > 1000) this.commands.splice(0, 500); // a simulator may run for weeks
     this.answer = { device: cmd.target, error: this.apply(cmd), cmd: cmd.id };
   }
 

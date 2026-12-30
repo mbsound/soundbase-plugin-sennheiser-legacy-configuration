@@ -109,8 +109,7 @@ test('writes ask for remote access, set, and read back', async () => {
     assert.equal(byId('ipAddress').access, 'readOnly');
     st = await byId('deviceName').write(unit, 'stage l');
     assert.equal(st.device.name, 'STAGE L');
-    await settings.find((x) => x.id === 'frequency').write(unit, 900, 1);
-    assert.equal(fake.table['mainframe.channel_1.presets.frequency'], 798_000);
+    await assert.rejects(settings.find((x) => x.id === 'frequency').write(unit, 900, 1), /outside the receiver's range/);
   } finally {
     await done();
   }

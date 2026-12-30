@@ -8,6 +8,8 @@ import * as P from './packets.js';
 import { TYPES, TYPE, TYPE_NAMES, USER_BANK, bankLabel, readTxStream, setBits } from './types.js';
 import { localAddressFor, localAddresses } from '../em373x/bus.js';
 import { pluginStore } from '../common/store.js';
+import { outOfRange } from '../em373x/packets.js';
+import { access } from '../common/access.js';
 
 export const MODELS = Object.freeze({ net1: { id: 'net1', name: 'NET 1', ports: P.PORTS } });
 const OPEN_TIMEOUT_MS = 3000;
@@ -25,8 +27,8 @@ export class Net1Unit extends EventEmitter {
     this.net1 = null;
     this.lastAt = 0;
     this.closed = false;
-    this.haveRemote = false;
     this.hasPendingTransmitterSettings = false;
+    this.reclaimed = false;
     this.store = store; // EM 3532 names: the receiver accepts a name but never reports it
     this.txSent = new Map(); // port -> { setting: label } last written to the transmitter record
     this.tx = new Map(); // port -> transmitter facts a G2 receiver reports
@@ -39,9 +41,14 @@ export class Net1Unit extends EventEmitter {
     };
     this.onImage = ({ net1 }) => {
       this.net1 = net1;
-      this.lastAt = Date.now();
-      if ((this.haveRemote || this.hasPendingTransmitterSettings) && (!net1.remote || !net1.holder || !this.isUs(net1.holder))) {
-        this.haveRemote = false;
+      this.lastAt = performance.now(); // a clock correction is not silence
+      const held = Boolean(net1.remote && net1.holder && this.isUs(net1.holder));
+      if (net1.remote && net1.holder && !held) this.haveRemote = false;
+      if (this.hasPendingTransmitterSettings && !net1.remote && !this.reclaimed) {
+        // given up by another session on this computer: taken again, once, for what still waits
+        this.reclaimed = true;
+        this.reclaiming = this.ensureRemote().catch(() => {}).finally(() => (this.reclaiming = null));
+      } else if (this.hasPendingTransmitterSettings && !held && !this.reclaiming) {
         this.hasPendingTransmitterSettings = false;
         this.bus.clearRecords(this.host);
         this.txSent.clear();
@@ -52,6 +59,15 @@ export class Net1Unit extends EventEmitter {
       }
       this.emit('status', this.status);
     };
+  }
+
+  /** Whether this plugin has asked for the remote access held here, and so gives it back. */
+  get haveRemote() {
+    return access.asked('net1', this.host, this.bus.devicePort);
+  }
+
+  set haveRemote(on) {
+    access.note('net1', this.host, this.bus.devicePort, on);
   }
 
   get channelCount() {
@@ -80,7 +96,7 @@ export class Net1Unit extends EventEmitter {
       throw new Net1Error(`nothing heard from a NET 1 at ${this.host}`);
     }
     this.watchdog = setInterval(() => {
-      if (Date.now() - this.lastAt > this.timing.lostAfterMs) this.lose(new Net1Error(`no image from ${this.host} for ${Math.round(this.timing.lostAfterMs / 1000)} s`));
+      if (performance.now() - this.lastAt > this.timing.lostAfterMs) this.lose(new Net1Error(`no image from ${this.host} for ${Math.round(this.timing.lostAfterMs / 1000)} s`));
     }, 500);
     this.watchdog.unref?.();
     return this.identity();
@@ -166,11 +182,11 @@ export class Net1Unit extends EventEmitter {
       throw new Net1Error(`another computer (${holder}) has remote access to this NET 1`);
     }
     if (holder) return;
+    this.haveRemote = true;
     await this.bus.run(this.host, 0, P.CMD.enableRemote, P.ipParam(this.myIp));
     if (!this.net1?.remote || !this.net1.holder || !this.isUs(this.net1.holder)) {
       throw new Net1Error('the NET 1 did not confirm remote access for this computer');
     }
-    this.haveRemote = true;
   }
 
   /** Run command `what` on the receiver on port `n`, then wait for a fresh image. */
@@ -183,7 +199,9 @@ export class Net1Unit extends EventEmitter {
     // the command is addressed by the port number the block itself carries
     if (!this.decoded(p) || !p.block[2]) throw Object.assign(new Net1Error(`the receiver on port ${n} is not reporting; the change was not sent`), { unavailable: true });
     await this.ensureRemote();
-    await this.bus.run(this.host, p.block[2], id, params);
+    const now = this.port(n);
+    if (now?.type !== p.type || !now.block[2]) throw new Net1Error(`the receiver on port ${n} was changed meanwhile; the change was not sent`);
+    await this.bus.run(this.host, now.block[2], id, params);
     await this.bus.next(this.host, 1000).catch(() => {});
     return this.status;
   }
@@ -225,7 +243,7 @@ export class Net1Unit extends EventEmitter {
     let khz = Math.round(mhz * 1000);
     // off the receiver's grid, the next step up is taken
     if (khz % c.stepKhz) khz = khz - (khz % c.stepKhz) + c.stepKhz;
-    khz = Math.min(c.upperKhz, Math.max(c.lowerKhz, khz));
+    if (!(khz >= c.lowerKhz && khz <= c.upperKhz)) throw new Net1Error(`port ${n}: ${outOfRange(mhz, c.lowerKhz, c.upperKhz)}`);
     if (c.kind === 'em3532') {
       const hit = c.table.find((e) => e.khz === khz);
       const entry = hit ?? { index: Math.min(c.channelIndex, 31), channel: c.channelNumber || Math.min(c.channelIndex, 31) + 1, khz };
@@ -296,6 +314,7 @@ export class Net1Unit extends EventEmitter {
     if (!record) throw new Net1Error(`the receiver on port ${n} takes no transmitter settings`);
     setBits(record, byte, shift, width, value);
     this.hasPendingTransmitterSettings = true;
+    this.reclaimed = false;
     this.txSent.set(n, { ...(this.txSent.get(n) ?? {}), [field]: label });
     return this.status;
   }
@@ -306,6 +325,7 @@ export class Net1Unit extends EventEmitter {
     if (!record) throw new Net1Error(`the receiver on port ${n} takes no transmitter settings`);
     record[byte] = value & 0xff;
     this.hasPendingTransmitterSettings = true;
+    this.reclaimed = false;
     this.txSent.set(n, { ...(this.txSent.get(n) ?? {}), [field]: label });
     return this.status;
   }
@@ -331,9 +351,16 @@ export class Net1Unit extends EventEmitter {
     clearInterval(this.watchdog);
     this.bus.off(`from:${this.host}`, this.onImage);
     this.bus.off(`ports:${this.host}`, this.onPorts);
-    // give back remote access only while the NET 1 shows this computer holding it
-    const ours = this.haveRemote && this.net1?.remote && (!this.net1.holder || this.isUs(this.net1.holder));
-    if (ours && !lost) await this.bus.run(this.host, 0, P.CMD.disableRemote, Buffer.alloc(0), { timeoutMs: 1000 }).catch(() => {});
+    // give back remote access this plugin asked for, unless another computer holds it now
+    if (!lost && this.net1) {
+      // a request still on its way is waited for, then given back
+      const other = this.net1.remote && this.net1.holder && !this.isUs(this.net1.holder);
+      const ours = this.haveRemote && !other;
+      // the note goes first: another session here may ask again as soon as access is free
+      this.haveRemote = false;
+      const done = ours ? this.bus.run(this.host, 0, P.CMD.disableRemote, Buffer.alloc(0), { timeoutMs: 1000 }).catch(() => (this.haveRemote = true)) : this.bus.idle();
+      await Promise.race([done, new Promise((r) => setTimeout(r, 4000).unref?.())]);
+    }
     if (this.watching) this.bus.unwatch(this.host);
     this.watching = false;
     if (this.acquired) this.bus.release();

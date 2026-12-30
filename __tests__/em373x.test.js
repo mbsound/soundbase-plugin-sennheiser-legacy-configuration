@@ -100,9 +100,10 @@ test('writes take remote access, then change and confirm', async () => {
     await assert.rejects(settings.find((x) => x.id === 'squelch').write(unit, '7 dB', 1), /must be one of/);
     await settings.find((x) => x.id === 'afOut').write(unit, '+18 dB', 2);
     assert.equal(fake.rx[1].afOut, 28);
-    // out of range is clamped to the tuning range
-    await unit.setFrequency(0, 700);
-    assert.equal(fake.rx[0].frequencyKhz, 608_000);
+    // out of range is refused, never tuned to the nearest edge
+    const before = fake.rx[0].frequencyKhz;
+    await assert.rejects(unit.setFrequency(0, 700), /outside the receiver's range/);
+    assert.equal(fake.rx[0].frequencyKhz, before);
   } finally {
     await done();
   }
@@ -175,10 +176,10 @@ test('a cleared holder address is not confused with an unchanged holder', async 
     await unit.requestAll();
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(unit.header.remoteIp, null);
-    assert.equal(unit.haveRemote, false);
   } finally {
     await done();
   }
+  assert.equal(fake.remote, 1); // held, but not shown as ours: not given up
 });
 
 test('a failed send rejects the change and leaves nothing unhandled', async () => {

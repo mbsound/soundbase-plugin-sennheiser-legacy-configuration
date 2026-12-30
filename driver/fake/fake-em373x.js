@@ -98,6 +98,7 @@ export class FakeEm373x {
     const what = P.classify(msg);
     if (!what) return;
     this.received.push({ ...what, buf: msg });
+    if (this.received.length > 1000) this.received.splice(0, 500); // a simulator may run for weeks
     const { kind, rx } = what;
     if (rx >= this.rx.length) return;
     if (!this.announced?.has(rx) && this.canIdentify) {

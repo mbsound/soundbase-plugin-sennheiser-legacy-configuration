@@ -87,11 +87,13 @@ export class Reassembler {
       this.parts.delete(from);
       return null;
     }
+    // a computer with two interfaces on the network hears everything twice
+    if (this.parts.get(from)?.dgrams[frag]?.equals(dgram)) return null;
     if (frag === 0) {
       this.parts.delete(from);
       // a flood of senders pushes the oldest unfinished image out
       if (this.parts.size >= MAX_SENDERS) this.parts.delete(this.parts.keys().next().value);
-      this.parts.set(from, { base, total, next: 0, chunks: [], have: 0 });
+      this.parts.set(from, { base, total, next: 0, chunks: [], dgrams: [], have: 0 });
     }
     const p = this.parts.get(from);
     if (!p || p.base !== base || p.total !== total || frag !== p.next) {
@@ -100,6 +102,7 @@ export class Reassembler {
     }
     const chunk = dgram.subarray(HEADER);
     p.chunks.push(chunk);
+    p.dgrams.push(dgram);
     p.have += chunk.length;
     p.next += 1;
     if (p.have < p.total) return null;

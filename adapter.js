@@ -8,7 +8,7 @@
 
 import { HttpError } from '@soundbase/plugin-shell';
 import { FAMILIES } from './driver/families.js';
-import { toProperties, reportSettings, SettingError, GROUPS } from './driver/common/settings.js';
+import { toProperties, reportSettings, offersMore, SettingError, GROUPS } from './driver/common/settings.js';
 import { PLUGIN_ID, X } from './driver/common/ids.js';
 import { log, logOnce } from './driver/common/log.js';
 export { log };
@@ -24,6 +24,8 @@ export const PRODUCTS = [...MODELS.keys()].map(productId);
 const FIND_TTL_MS = 5000;
 const RECONNECT_STEPS_MS = [1000, 2000, 5000, 10_000, 20_000, 30_000];
 const OFFLINE_WARNING_AFTER_MS = 5000;
+/** How long a refused change is shown on the device. */
+const REFUSED_SHOWN_MS = 15_000;
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 export const isIpv4 = (s) => IPV4.test(String(s ?? '').trim());
@@ -281,6 +283,9 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
   let warningTimer = null;
   let identity = null;
   let settings = [];
+  let offered = null; // the settings the host was given when the device opened
+  let shape = '';
+  let refusedTimer = null;
   let writes = Promise.resolve();
   const isSim = String(device?.id ?? '').startsWith('sim:');
   let counted = false;
@@ -296,6 +301,8 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
 
     async open() {
       closed = false;
+      settings = [];
+      offered = null;
       if (isSim && !counted) {
         counted = true;
         simUsers += 1;
@@ -309,6 +316,7 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
         clearTimeout(warningTimer);
         throw err;
       }
+      offered = settings;
       return {
         channelCount: model.channels,
         properties: toProperties(settings),
@@ -322,6 +330,7 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
       uncount();
       clearTimeout(reconnectTimer);
       clearTimeout(warningTimer);
+      clearTimeout(refusedTimer);
       const u = unit;
       unit = null;
       if (u) await releaseSession(device, u);
@@ -351,12 +360,15 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
     try {
       status = await setting.write(u, value, ch);
     } catch (err) {
+      // the host only puts the old value back: why is said here
+      if (unit === u) refused(`${setting.label}${ch ? ` (channel ${ch})` : ''} was not changed: ${err.message}.`);
       if (err instanceof HttpError) throw err;
       if (err instanceof SettingError) throw new HttpError(err.status, err.code, err.message);
       // a receiver that is gone or did not answer is unavailable; one that said no has refused
       if (err?.unavailable || unit !== u) throw new HttpError(503, 'device_unavailable', err.message);
       throw new HttpError(409, 'refused', err.message);
     }
+    refused(null);
     if (unit === u) report(status ?? u.status);
   }
 
@@ -372,9 +384,42 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
     }
     adapter.onState?.(key, value);
   };
-  const warn = (list) => {
-    if (!closed) adapter.onWarnings?.(list);
+  // The host is always given every warning in force: from the unit, and these by id.
+  const warnings = new Map();
+  let unitWarnings = [];
+  const sendWarnings = () => {
+    if (!closed) adapter.onWarnings?.([...unitWarnings, ...warnings.values()]);
   };
+  const warn = (id, severity, message) => {
+    if ((warnings.get(id)?.message ?? null) === message) return;
+    if (message == null) warnings.delete(id);
+    else warnings.set(id, { id, severity, message });
+    sendWarnings();
+  };
+  /** Show why a change was refused, for a while or until one succeeds. */
+  function refused(message) {
+    clearTimeout(refusedTimer);
+    warn('refused', 'warning', message);
+    if (message == null) return;
+    refusedTimer = setTimeout(() => warn('refused', 'warning', null), REFUSED_SHOWN_MS);
+    refusedTimer.unref?.();
+  }
+
+  const shapeOf = (u) => JSON.stringify([u.shape ?? 0, u.shape == null ? null : u.scanRange?.()]);
+  /**
+   * Build the settings from what the receiver offers now. One it no longer
+   * offers stays, since the host still shows it. The host's own list is fixed
+   * while the device is open, so whoever uses it is told when it is short.
+   */
+  function describe(u) {
+    shape = shapeOf(u);
+    const now = family.buildSettings(u);
+    const ids = new Set(now.map((s) => s.id));
+    settings = [...now, ...settings.filter((s) => !ids.has(s.id))];
+    return now;
+  }
+  const checkOffered = (now) =>
+    warn('choices', 'info', offered && offersMore(now, offered) ? 'The receiver now offers settings or choices that the settings dialog does not list. Remove this device and add it again to see them.' : null);
 
   /** Report a status; a fault in turning it into state must not take the plugin down. */
   function report(status, metersOnly = false) {
@@ -382,7 +427,7 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
       if (metersOnly) reportMeters(emit, status);
       else reportStatus(emit, status, settings, family);
     } catch (err) {
-      warn([{ id: 'report', severity: 'warning', message: `Could not report the receiver's state (${err.message}).` }]);
+      warn('report', 'warning', `Could not report the receiver's state (${err.message}).`);
     }
   }
 
@@ -394,7 +439,9 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
       throw new Error('the device was removed while it was connecting');
     }
     u.on('status', (s) => {
-      if (unit === u) report(s);
+      if (unit !== u) return;
+      if (shapeOf(u) !== shape) checkOffered(describe(u));
+      report(s);
     });
     u.on('meters', (s) => {
       if (unit === u) report(s, true);
@@ -404,7 +451,7 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
     });
     try {
       identity = u.openedAs;
-      settings = family.buildSettings(u);
+      const now = describe(u);
       unit = u;
       attempt = 0;
       offlineSince = null;
@@ -415,7 +462,10 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
       emit(X('model'), identity.model);
       if (!settings.some((x) => x.key === X('ipAddress'))) emit(X('ipAddress'), u.sim ? simAddress(model.id) : host);
       reportStatus(emit, u.status, settings, family);
-      warn((u.warnings ?? []).map((message, i) => ({ id: `w${i}`, severity: 'warning', message })));
+      unitWarnings = (u.warnings ?? []).map((message, i) => ({ id: `w${i}`, severity: 'warning', message }));
+      warnings.clear();
+      checkOffered(now);
+      sendWarnings();
     } catch (err) {
       // a session that cannot be brought into use is not left running
       if (unit === u) unit = null;
@@ -431,7 +481,7 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
     emit('connection', { connected: false });
     offlineSince ??= Date.now();
     clearTimeout(warningTimer);
-    warningTimer = setTimeout(() => warn([{ id: 'offline', severity: 'critical', message: `Lost the receiver at ${host} (${err.message}). Retrying.` }]), OFFLINE_WARNING_AFTER_MS);
+    warningTimer = setTimeout(() => warn('offline', 'critical', `Lost the receiver at ${host} (${err.message}). Retrying.`), OFFLINE_WARNING_AFTER_MS);
     warningTimer.unref?.();
     scheduleReconnect(host);
   }
@@ -446,7 +496,7 @@ export function createMonitoringAdapter(device, pluginConfig = {}) {
         await connect();
       } catch (err) {
         if (closed) return;
-        if (Date.now() - (offlineSince ?? Date.now()) >= OFFLINE_WARNING_AFTER_MS) warn([{ id: 'offline', severity: 'critical', message: `The receiver at ${host} is not answering (${err.message}). Retrying.` }]);
+        if (Date.now() - (offlineSince ?? Date.now()) >= OFFLINE_WARNING_AFTER_MS) warn('offline', 'critical', `The receiver at ${host} is not answering (${err.message}). Retrying.`);
         scheduleReconnect(host);
       }
     }, wait);

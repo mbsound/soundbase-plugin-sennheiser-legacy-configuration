@@ -180,6 +180,7 @@ export class FakeEm9046 {
 
   set(p, v) {
     this.sets.push({ path: p, value: v });
+    if (this.sets.length > 1000) this.sets.splice(0, 500); // a simulator may run for weeks
     if (p === 'mainframe.remoteip') {
       const holder = this.table[p];
       const asker = this.peer ?? '127.0.0.1';
